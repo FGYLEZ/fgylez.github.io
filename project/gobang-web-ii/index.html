@@ -59,6 +59,103 @@
     color: #ffcdd2;
   }
 
+  /* ========================================================
+     暗色主题：变量化配色，保留木色棋盘，其余面板全部适配
+     ======================================================== */
+  body.theme-dark {
+    --brown-900: #ece7e2;
+    --brown-800: #d8d0c9;
+    --brown-700: #bcb2a9;
+    --brown-600: #a99c92;
+    --brown-500: #9d887b;
+    --brown-100: #2e2a28;
+    --brown-50:  #242120;
+    --shadow-1: 0 1px 3px rgba(0,0,0,.5);
+    --shadow-2: 0 3px 10px rgba(0,0,0,.55);
+    --shadow-3: 0 10px 26px rgba(0,0,0,.6);
+    background: linear-gradient(160deg, #171514 0%, #201c1a 55%, #29231f 100%);
+    background-attachment: fixed;
+    color: var(--brown-900);
+  }
+  body.theme-dark .card,
+  body.theme-dark .modal {
+    background: #262321;
+    box-shadow: var(--shadow-2);
+  }
+  body.theme-dark .app-bar {
+    background: linear-gradient(135deg, #292320 0%, #352b26 60%, #44362f 100%);
+    box-shadow: 0 2px 10px rgba(0,0,0,.5);
+  }
+  body.theme-dark .app-bar-btn {
+    border-color: rgba(255,255,255,.18);
+    background: rgba(255,255,255,.08);
+  }
+  body.theme-dark .app-bar-btn:hover { background: rgba(255,255,255,.16); }
+  body.theme-dark .brand-mark { color: #ffd54f; }
+  body.theme-dark .field-label,
+  body.theme-dark .rules-compact b { color: #c3b8ae; }
+  body.theme-dark .field-hint,
+  body.theme-dark .rules,
+  body.theme-dark .rules-compact { color: #9d928a; }
+  body.theme-dark .score-name { color: #9d928a; }
+  body.theme-dark .score-round { color: #8a8078; }
+  body.theme-dark .score-round.earned { color: #ffb74d; }
+  body.theme-dark .score-divider { background: #48403a; }
+  body.theme-dark .switch-row,
+  body.theme-dark .rules-block { border-color: #423a35; }
+  body.theme-dark .segmented { background: #302b28; }
+  body.theme-dark .segmented button.active {
+    background: #8d7160;
+    color: #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,.4);
+  }
+  body.theme-dark .slider { background: #5b514b; }
+  body.theme-dark .difficulty-badge.easy { background: rgba(90,169,240,.16); color: #8ec5fb; }
+  body.theme-dark .difficulty-badge.normal { background: rgba(98,205,154,.14); color: #7fd8ac; }
+  body.theme-dark .difficulty-badge.hard { background: rgba(226,178,88,.14); color: #e8c07c; }
+  body.theme-dark .difficulty-badge.hell { background: #6d1520; color: #ffafb7; }
+  body.theme-dark .difficulty-badge.learn { background: rgba(163,130,255,.16); color: #c3aaff; }
+  body.theme-dark .difficulty-badge.insane { background: #5d0d0d; color: #ffcdd2; }
+  body.theme-dark .difficulty-badge.pvp { background: #38312d; color: #c3b8ae; }
+  body.theme-dark .timer { background: #38312d; color: #d8d0c9; }
+  body.theme-dark .timer.timer-danger { background: #6d1f26; color: #ffcdd2; }
+  body.theme-dark .hell-warning {
+    background: linear-gradient(135deg, #3a2222 0%, #452729 100%);
+    border-color: #6b3a3e;
+  }
+  body.theme-dark .hell-warning p { color: #e5b6b9; }
+  body.theme-dark .hell-quote,
+  body.theme-dark .hell-bonus,
+  body.theme-dark .insane-bonus {
+    background: #2e2625;
+    color: #dcb9ba;
+    border-color: #7d454a;
+  }
+  body.theme-dark .insane-bonus b,
+  body.theme-dark .hell-quote b,
+  body.theme-dark .hell-bonus b { color: #ff9aa5; }
+  body.theme-dark .segmented button.seg-hell { color: #ff9aa5; }
+  body.theme-dark .segmented button.seg-insane { color: #ff8a95; }
+  body.theme-dark .segmented button.seg-learn { color: #c3aaff; }
+  body.theme-dark .segmented button.seg-learn.active { background: #6b4f9e; color: #fff; }
+  body.theme-dark .modal-close { color: #9d928a; }
+  body.theme-dark .modal-close:hover { background: rgba(255,255,255,.08); color: #ece7e2; }
+  body.theme-insane.theme-dark {
+    --brown-900: #f3dddd;
+    --brown-800: #e3caca;
+    --brown-700: #c9afaf;
+    --brown-600: #b79c9c;
+    --brown-500: #a88484;
+    --brown-100: #352427;
+    --brown-50:  #2a1d20;
+    background: linear-gradient(160deg, #1c1415 0%, #2a1b1d 55%, #352124 100%);
+  }
+  body.theme-insane.theme-dark .app-bar {
+    background: linear-gradient(135deg, #3a1012 0%, #55171a 60%, #702025 100%);
+  }
+  body.theme-insane.theme-dark .difficulty-badge.insane { background: #711c22; color: #ffcdd2; }
+  body.theme-insane.theme-dark .segmented button.seg-insane.active { background: #711c22; color: #ffd6da; }
+
   /* ---------- App Bar ---------- */
   .app-bar {
     position: sticky; top: 0; z-index: 40;
@@ -120,6 +217,7 @@
     color: #ffe082;
     box-shadow: 0 0 0 3px rgba(255,213,79,.10);
   }
+  .app-bar-btn .theme-icon { width: 17px; height: 17px; fill: currentColor; }
 
   /* ---------- Layout ---------- */
   .layout {
@@ -240,6 +338,12 @@
     transition: background .25s, color .25s;
   }
   .timer svg { width: 15px; height: 15px; }
+  .move-count {
+    font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+    padding: 5px 10px; border-radius: 20px;
+    background: var(--brown-100); color: var(--brown-600);
+    white-space: nowrap;
+  }
   .timer.timer-danger {
     background: #ffcdd2;
     color: #b71c1c;
@@ -266,10 +370,11 @@
   }
 
   .actions {
-    display: flex; gap: 8px; flex-wrap: wrap;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
     padding-top: 14px;
-    justify-content: center;
   }
+  .actions .btn { padding: 10px 12px; font-size: 13px; min-width: 0; }
+  .actions .btn-wide { grid-column: 1 / -1; }
 
   /* ---------- Buttons ---------- */
   .btn {
@@ -358,7 +463,34 @@
     font-size: 12.5px; font-weight: 600; letter-spacing: .5px;
     color: #8d7b70; margin-bottom: 8px;
   }
-  .field-hint { font-size: 11.5px; color: #b0a29a; margin-top: 3px; }
+  .field-hint { font-size: 11.5px; color: #b0a29a; margin-top: 3px; line-height: 1.55; }
+  .field-hint code {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 11px; color: var(--brown-600);
+    background: var(--brown-50); border: 1px solid var(--brown-100);
+    border-radius: 3px; padding: 0 3px;
+  }
+  .learn-io { display: flex; gap: 6px; flex-wrap: wrap; }
+  .learn-io .btn { flex: 1 1 30%; min-width: 0; padding: 8px 6px; font-size: 12px; }
+  .learn-panel {
+    margin-top: 16px; padding: 11px 13px;
+    border-radius: 12px; background: var(--brown-50);
+    border: 1px solid var(--brown-100);
+  }
+  .learn-panel.hidden { display: none; }
+  .learn-title {
+    font-size: 12.5px; font-weight: 600; color: var(--brown-700);
+    display: flex; align-items: center; gap: 7px; margin-bottom: 6px;
+  }
+  .learn-title::before {
+    content: ''; width: 3px; height: 13px; border-radius: 2px; background: #8c6ce0;
+  }
+  .learn-stats { font-size: 11.5px; color: var(--brown-600); line-height: 1.8; }
+  .learn-stats b { color: #6b46b8; font-variant-numeric: tabular-nums; }
+  body.theme-dark .learn-stats b { color: #c3aaff; }
+  .learn-bar { height: 5px; border-radius: 3px; background: var(--brown-100); overflow: hidden; margin: 7px 0 6px; }
+  .learn-bar span { display: block; height: 100%; width: 0; background: linear-gradient(90deg,#8c6ce0,#e0915a); transition: width .3s; }
+  .learn-note { font-size: 11px; color: #a7968b; line-height: 1.6; }
 
   .segmented {
     display: flex;
@@ -405,6 +537,12 @@
 
   .segmented-4 button { padding: 9px 2px; }
   .segmented-5 button { padding: 9px 1px; font-size: 12px; }
+  .segmented-6 {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+  }
+  .segmented-6 button { padding: 8px 2px; font-size: 12px; }
+  .segmented button.seg-learn { color: #6b46b8; font-weight: 600; }
+  .segmented button.seg-learn.active { background: #6b46b8; color: #fff; }
 
   .switch-row {
     display: flex; align-items: center; justify-content: space-between;
@@ -630,6 +768,14 @@
   }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+  /* ---------- 19 路棋盘：放大棋盘区，侧栏适度收窄 ---------- */
+  body.size-19 .layout { max-width: 1240px; grid-template-columns: minmax(0,1fr) 310px; }
+  body.size-19 .board-card { padding: 16px; }
+  body.size-19 .segmented-6 button { padding: 7px 1px; font-size: 11.5px; }
+  @media (max-width: 880px) {
+    body.size-19 .layout { grid-template-columns: 1fr; max-width: none; }
+  }
+
   /* ---------- Responsive ---------- */
   @media (max-width: 880px) {
     .layout { grid-template-columns: 1fr; padding: 12px; gap: 12px; }
@@ -650,6 +796,7 @@
     .status-bar { gap: 8px; }
     .status-right { gap: 6px; }
     .difficulty-badge { height: 26px; padding: 0 8px; font-size: 11px; }
+    .move-count { padding: 4px 8px; font-size: 11px; }
     .timer { padding: 4px 9px; font-size: 14px; }
     .timer svg { width: 13px; height: 13px; }
 
@@ -700,6 +847,12 @@
     <span class="brand-mark">⚪</span>
     <h1>古云群晖五子棋Web版 II</h1>
   </div>
+  <button class="app-bar-btn" id="btnThemeToggle" type="button" title="切换亮色 / 暗色主题">
+    <svg class="theme-icon" id="themeIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M20.7 14.2A8.6 8.6 0 0 1 9.8 3.3 8.7 8.7 0 1 0 20.7 14.2Z"/>
+    </svg>
+    <span id="themeToggleLabel">暗色</span>
+  </button>
   <button class="app-bar-btn" id="btnSettingsToggle" type="button"
           aria-expanded="false" aria-controls="settingsOverlay" aria-label="对局设置">
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -717,6 +870,7 @@
         <span id="turnText">黑棋回合</span>
       </div>
       <div class="status-right">
+        <span class="move-count" id="moveCount">0 / 100 手</span>
         <span class="difficulty-badge normal" id="difficultyBadge" aria-label="当前对局难度">普通</span>
         <div class="timer" id="timerBox">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.1.8-1.3-4.5-2.7V7z"/></svg>
@@ -732,7 +886,9 @@
     <div class="actions">
       <button class="btn btn-primary" id="btnRestart">重新开始</button>
       <button class="btn btn-outline" id="btnUndo">悔棋</button>
-      <button class="btn btn-text" id="btnResetScore">重置积分</button>
+      <button class="btn btn-outline" id="btnExportGame" title="导出当前棋局为 JSON 文件">导出棋局</button>
+      <button class="btn btn-outline" id="btnImportGame" title="从 JSON 文件恢复棋局">导入棋局</button>
+      <button class="btn btn-text btn-wide" id="btnResetScore">重置积分</button>
     </div>
   </section>
 
@@ -760,12 +916,19 @@
       <h2 class="card-title">规则说明</h2>
       <ul class="rules">
         <li>黑棋先行，任意一方先连成五子即获胜。</li>
-        <li>总落子数达到 100 手时自动判为平局。</li>
+        <li>总落子数达到 <b id="maxMovesText">100</b> 手时自动判为平局。</li>
         <li>开启禁手后，黑棋不得落子于三三、四四、长连点。</li>
         <li>常规：获胜方 +10 分，平局双方各 +5 分；悔棋扣 1 分（仅扣本局已得积分，不扣历史积分）。</li>
         <li class="hell-rule">地狱难度：获胜 +30 分，失败 -5 分（积分不低于 0）；悔棋不扣分；平局双方不加分。</li>
         <li class="insane-rule">变态模式：强制禁手、禁止悔棋、每回合限时 10 秒；超时判负扣 5 分，获胜 +60 分。</li>
       </ul>
+    </section>
+
+    <section class="card learn-panel hidden" id="learnPanel">
+      <div class="learn-title">自主学习 · 状态</div>
+      <div class="learn-stats">对局 <b id="learnGames">0</b> · 胜率 <b id="learnRate">—</b> · <b id="learnLevel">Lv.1</b></div>
+      <div class="learn-bar"><span id="learnBarFill"></span></div>
+      <div class="learn-note" id="learnStyle">棋风样本积累中，AI 将逐步学习你的偏好。</div>
     </section>
   </aside>
 </main>
@@ -802,14 +965,25 @@
 
       <div class="field" id="rowDifficulty" style="display:none">
         <div class="field-label">电脑难度</div>
-        <div class="segmented segmented-5" data-group="difficulty">
+        <div class="segmented segmented-6" data-group="difficulty">
           <button type="button" data-value="easy">简单</button>
           <button type="button" data-value="normal" class="active">普通</button>
           <button type="button" data-value="hard">困难</button>
           <button type="button" data-value="hell" class="seg-hell">地狱</button>
           <button type="button" data-value="insane" class="seg-insane">变态</button>
+          <button type="button" data-value="learn" class="seg-learn">自主学习</button>
         </div>
-        <div class="field-hint">「地狱」「变态」需先确认免责声明</div>
+        <div class="field-hint">「地狱」「变态」需先确认免责声明；「自主学习」会记录你的落子偏好与棋风，对局越多针对性与棋力越强。</div>
+      </div>
+
+      <div class="field" id="rowLearn" style="display:none">
+        <div class="field-label">自主学习库（GQL）</div>
+        <div class="learn-io">
+          <button type="button" class="btn btn-outline" id="btnExportLearn">导出 GQL</button>
+          <button type="button" class="btn btn-outline" id="btnImportLearn">导入 GQL</button>
+          <button type="button" class="btn btn-outline" id="btnResetLearn">清空</button>
+        </div>
+        <div class="field-hint">GQL 格式：首行 <code>GQL/1.0 GOMOKU-LEARN</code>，随后为 <code>#</code> 注释行与 JSON 数据段。导入将覆盖当前学习库；清空前建议先导出备份。</div>
       </div>
 
       <div class="field" id="rowFirst" style="display:none">
@@ -826,6 +1000,7 @@
           <button type="button" data-value="10">10×10</button>
           <button type="button" data-value="12">12×12</button>
           <button type="button" data-value="15" class="active">15×15</button>
+          <button type="button" data-value="19">19×19</button>
         </div>
       </div>
 
@@ -923,6 +1098,9 @@
 
 <div id="toast"></div>
 
+<input type="file" id="gameFileInput" accept=".json,application/json,text/plain" hidden />
+<input type="file" id="gqlFileInput" accept=".gql,text/plain" hidden />
+
 <script>
 (function () {
   'use strict';
@@ -934,7 +1112,7 @@
 
   const WINDOW_SCORE = [0, 1, 35, 900, 100000, 1000000];
   const FIVE_SCORE   = WINDOW_SCORE[5];
-  const MAX_MOVES    = 100;
+  function maxMoves() { return state.size >= 19 ? 225 : 100; }
 
   const WIN_POINTS        = 10;
   const DRAW_POINTS       = 5;
@@ -947,13 +1125,17 @@
 
   const SCORE_KEY    = 'guyun_gomoku_scores_v1';
   const SETTINGS_KEY = 'guyun_gomoku_settings_open_v1';
+  const LEARN_KEY    = 'guyun_gomoku_learn_v2';
+  const THEME_KEY    = 'guyun_gomoku_theme_v2';
+  const SIZES        = [10, 12, 15, 19];
 
   const DIFFICULTY_LABELS = {
     easy: '简单',
     normal: '普通',
     hard: '困难',
     hell: '地狱',
-    insane: '变态'
+    insane: '变态',
+    learn: '自主学习'
   };
 
   /* ========================================================
@@ -979,7 +1161,9 @@
     scores: { 1: 0, 2: 0 },
     roundPoints: { 1: 0, 2: 0 },
     timer: { elapsed: 0, startTs: 0, id: null, running: false },
-    turnTimer: { id: null, startTs: 0, remaining: INSANE_TURN_MS, running: false, turnFor: null }
+    turnTimer: { id: null, startTs: 0, remaining: INSANE_TURN_MS, running: false, turnFor: null },
+    lastAiMove: null,   // 自主学习：AI 最近一手，用于应手模式偏置
+    styleSamples: []    // 自主学习：玩家落子时的攻防评估
   };
 
   function isInsane() {
@@ -997,6 +1181,190 @@
 
   function isStrongAI() {
     return state.difficulty === 'hell' || state.difficulty === 'insane';
+  }
+
+  /* ========================================================
+     主题切换
+     ======================================================== */
+  const MOON_PATH = 'M20.7 14.2A8.6 8.6 0 0 1 9.8 3.3 8.7 8.7 0 1 0 20.7 14.2Z';
+  const SUN_PATH = 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5h0v2h0V2Zm0 18h0v2h0v-2ZM2 12h2v0H2Zm18 0h2v0h-2ZM4.9 4.9l1.4 1.4 0 0-1.4-1.4Zm12.8 12.8 1.4 1.4-1.4-1.4Zm1.4-12.8-1.4 1.4 0 0 1.4-1.4ZM6.3 17.7l-1.4 1.4 1.4-1.4Z';
+  function readTheme() {
+    try { return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'; }
+    catch (e) { return 'light'; }
+  }
+  function applyTheme() {
+    document.body.classList.toggle('theme-insane', isInsane());
+    document.body.classList.toggle('theme-dark', readTheme() === 'dark');
+    const dark = readTheme() === 'dark';
+    const label = document.getElementById('themeToggleLabel');
+    const icon = document.getElementById('themeIcon');
+    const btn = document.getElementById('btnThemeToggle');
+    if (label) label.textContent = dark ? '亮色' : '暗色';
+    if (icon) icon.innerHTML = '<path d="' + (dark ? SUN_PATH : MOON_PATH) + '"/>';
+    if (btn) btn.title = dark ? '切换到亮色主题' : '切换到暗色主题';
+  }
+  function toggleTheme() {
+    try { localStorage.setItem(THEME_KEY, readTheme() === 'dark' ? 'light' : 'dark'); }
+    catch (e) { /* ignore */ }
+    applyTheme();
+  }
+
+  /* ========================================================
+     自主学习库（GQL 文件格式）
+     GQL/1.0 GOMOKU-LEARN
+     # 注释行
+     { "format":"GOMOKU-LEARN", "version":1, "app":"guyun-gomoku-web-ii",
+       "exportedAt":"...", "library":{...} }
+     ======================================================== */
+  function defaultLearn() {
+    return {
+      schema: 1, games: 0, wins: 0, losses: 0, draws: 0,
+      cells: {}, replies: {}, style: { attack: 0, defend: 0, samples: 0 },
+      lastBoardSize: 15, updatedAt: ''
+    };
+  }
+  function normalizeLearn(raw) {
+    const d = defaultLearn();
+    if (!raw || typeof raw !== 'object') return d;
+    for (const k of ['games','wins','losses','draws','lastBoardSize']) {
+      if (typeof raw[k] === 'number' && isFinite(raw[k]) && raw[k] >= 0) d[k] = Math.floor(raw[k]);
+    }
+    if (raw.style && typeof raw.style === 'object') {
+      for (const k of ['attack','defend','samples']) {
+        if (typeof raw.style[k] === 'number' && isFinite(raw.style[k]) && raw.style[k] >= 0) d.style[k] = raw.style[k];
+      }
+    }
+    function copyMap(src, dst, max) {
+      if (!src || typeof src !== 'object') return;
+      Object.keys(src).slice(0, max).forEach(k => {
+        const v = src[k];
+        if (!v || typeof v !== 'object') return;
+        const o = {};
+        for (const s of ['p','w','l','d']) {
+          o[s] = (typeof v[s] === 'number' && isFinite(v[s]) && v[s] >= 0) ? Math.floor(v[s]) : 0;
+        }
+        if (o.p > 0) dst[k] = o;
+      });
+    }
+    copyMap(raw.cells, d.cells, 800);
+    copyMap(raw.replies, d.replies, 400);
+    if (typeof raw.updatedAt === 'string') d.updatedAt = raw.updatedAt.slice(0, 40);
+    return d;
+  }
+  function loadLearn() {
+    try {
+      const raw = localStorage.getItem(LEARN_KEY);
+      return raw ? normalizeLearn(JSON.parse(raw)) : defaultLearn();
+    } catch (e) { return defaultLearn(); }
+  }
+  let LEARN = loadLearn();
+  function saveLearn() {
+    LEARN.updatedAt = new Date().toISOString();
+    try { localStorage.setItem(LEARN_KEY, JSON.stringify(LEARN)); } catch (e) { /* ignore */ }
+  }
+  function learnLevel() { return Math.min(10, 1 + Math.floor(LEARN.games / 4)); }
+  function learnProgress() { return LEARN.games >= 40 ? 1 : (LEARN.games % 4) / 4; }
+  function clampStep(v) { return Math.max(-3, Math.min(3, v | 0)); }
+  function learnMapAdd(map, key, result) {
+    if (!map[key]) map[key] = { p: 0, w: 0, l: 0, d: 0 };
+    const o = map[key];
+    o.p++;
+    if (result === 'wins') o.w++;
+    else if (result === 'losses') o.l++;
+    else o.d++;
+  }
+  function trimLearnMap(map, max) {
+    const keys = Object.keys(map);
+    if (keys.length <= max) return;
+    keys.sort((a, b) => (map[b].w * 2 + map[b].p) - (map[a].w * 2 + map[a].p));
+    keys.slice(max).forEach(k => { delete map[k]; });
+  }
+  // 对玩家高频且带来胜绩的落点加分，使 AI 更倾向于提前占据
+  function learnBias(x, y) {
+    let bias = 0;
+    const cell = LEARN.cells[state.size + ':' + y + ':' + x];
+    if (cell) bias += (cell.w * 1.8 + cell.d * 0.4 - cell.l * 1.1) * 5;
+    const last = state.lastAiMove;
+    if (last) {
+      const rep = LEARN.replies[clampStep(x - last.x) + ',' + clampStep(y - last.y)];
+      if (rep) bias += (rep.w - rep.l) * 4;
+    }
+    return Math.max(-180, Math.min(320, bias));
+  }
+  // 随对局数提升候选面/前瞻强度并收窄随机性；按玩家攻防倾向调整防守权重
+  function learnProfile() {
+    const lv = learnLevel();
+    const t = (lv - 1) / 9;
+    const s = LEARN.style;
+    let adj = 0;
+    if (s.samples > 0) {
+      const ratio = s.attack / (s.attack + s.defend || 1);
+      adj = ratio > 0.5 ? (ratio - 0.5) * 0.22 : (ratio - 0.5) * 0.08;
+    }
+    return {
+      level: lv,
+      top: Math.round(5 + 11 * t),
+      randomTop: lv >= 6 ? 0 : Math.max(1, 6 - lv),
+      noise: Math.max(0, Math.round(14 * (1 - t))),
+      defend: Math.max(0.8, Math.min(1.12, 0.86 + 0.16 * t + adj)),
+      strongCombo: lv >= 5
+    };
+  }
+  function recordStyleSample(attack, defend) {
+    state.styleSamples.push({ a: Math.max(0, attack), d: Math.max(0, defend) });
+    if (state.styleSamples.length > 200) state.styleSamples.shift();
+  }
+  function recordLearning(result) {
+    if (state.mode !== 'pve' || state.difficulty !== 'learn' || !state.humanColor) return;
+    LEARN.games++;
+    LEARN[result]++;
+    const humanMoves = state.moves.filter(m => m.player === state.humanColor);
+    let prevOpp = null;
+    for (const m of humanMoves) {
+      learnMapAdd(LEARN.cells, state.size + ':' + m.y + ':' + m.x, result);
+      if (prevOpp) {
+        learnMapAdd(LEARN.replies,
+          clampStep(m.x - prevOpp.x) + ',' + clampStep(m.y - prevOpp.y), result);
+      }
+      const idx = state.moves.indexOf(m);
+      for (let j = idx + 1; j < state.moves.length; j++) {
+        if (state.moves[j].player !== state.humanColor) { prevOpp = state.moves[j]; break; }
+      }
+    }
+    for (const s of state.styleSamples) {
+      LEARN.style.attack += s.a;
+      LEARN.style.defend += s.d;
+      LEARN.style.samples++;
+    }
+    LEARN.lastBoardSize = state.size;
+    trimLearnMap(LEARN.cells, 800);
+    trimLearnMap(LEARN.replies, 400);
+    saveLearn();
+  }
+  function learningText() {
+    const rate = LEARN.games ? Math.round(LEARN.wins / LEARN.games * 100) + '%' : '—';
+    const lv = learnLevel();
+    const s = LEARN.style;
+    const style = s.samples ? (s.attack >= s.defend ? '偏进攻' : '偏防守') : '样本积累中';
+    return { rate, level: lv, style };
+  }
+  function updateLearnUI() {
+    const active = state.mode === 'pve' && state.difficulty === 'learn' && !isInsane();
+    const panel = document.getElementById('learnPanel');
+    if (panel) panel.classList.toggle('hidden', !active);
+    if (!active) return;
+    const t = learningText();
+    const games = document.getElementById('learnGames');
+    const rate = document.getElementById('learnRate');
+    const level = document.getElementById('learnLevel');
+    const bar = document.getElementById('learnBarFill');
+    const note = document.getElementById('learnStyle');
+    if (games) games.textContent = LEARN.games;
+    if (rate) rate.textContent = t.rate;
+    if (level) level.textContent = 'Lv.' + t.level;
+    if (bar) bar.style.width = (learnProgress() * 100) + '%';
+    if (note) note.textContent = '棋风：' + t.style + ' · 累计 ' + LEARN.style.samples +
+      ' 例；对局越多，针对性、候选面与前瞻深度越高。';
   }
 
   /* ========================================================
@@ -1029,7 +1397,8 @@
     const wrap = document.getElementById('boardWrap');
     const availW = Math.max(240, wrap.clientWidth - 8);
     const availH = window.innerHeight * 0.68;
-    let S = Math.min(availW, availH, 620);
+    const cap = state.size >= 19 ? 720 : 620;
+    let S = Math.min(availW, availH, cap);
     S = Math.max(S, 250);
     S = Math.round(S);
 
@@ -1096,7 +1465,18 @@
     ctx.strokeStyle = 'rgba(62, 37, 12, 0.85)';
     ctx.strokeRect(margin, margin, (n - 1) * cellSize, (n - 1) * cellSize);
 
-    if (n === 15) {
+    if (n === 19) {
+      const pts = [3, 9, 15];
+      ctx.fillStyle = 'rgba(58, 34, 10, 0.85)';
+      const rr = Math.max(2, S * 0.006);
+      for (const py of pts) {
+        for (const px of pts) {
+          ctx.beginPath();
+          ctx.arc(margin + px * cellSize, margin + py * cellSize, rr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (n === 15) {
       const pts = [3, 7, 11];
       ctx.fillStyle = 'rgba(58, 34, 10, 0.85)';
       const rr = Math.max(2, S * 0.0075);
@@ -1269,8 +1649,17 @@
   }
 
   function doMove(x, y, player) {
+    if (state.mode === 'pve' && state.difficulty === 'learn' && player === state.humanColor) {
+      recordStyleSample(
+        pointScore(state.board, x, y, player, state.size),
+        pointScore(state.board, x, y, 3 - player, state.size)
+      );
+    }
     state.board[y][x] = player;
     state.moves.push({ x, y, player });
+    if (state.mode === 'pve' && player !== state.humanColor) {
+      state.lastAiMove = { x, y };
+    }
 
     if (state.moves.length === 1) startTimer();
 
@@ -1281,7 +1670,7 @@
       return;
     }
 
-    if (state.moves.length >= MAX_MOVES) {
+    if (state.moves.length >= maxMoves()) {
       endGame(0);
       return;
     }
@@ -1312,6 +1701,7 @@
     state.winner = winner;
     stopTimer();
     stopTurnTimer();
+    recordLearning(winner === 0 ? 'draws' : (winner === state.humanColor ? 'wins' : 'losses'));
 
     let gainedText = '';
 
@@ -1414,6 +1804,9 @@
 
     state.winLine = null;
     state.winner = 0;
+    const aiMoves = state.moves.filter(m => m.player !== state.humanColor);
+    state.lastAiMove = aiMoves.length ? { x: aiMoves[aiMoves.length - 1].x, y: aiMoves[aiMoves.length - 1].y } : null;
+    state.styleSamples = state.styleSamples.slice(0, state.moves.filter(m => m.player === state.humanColor).length);
 
     if (state.moves.length === 0) resetTimer();
 
@@ -1446,6 +1839,11 @@
     state.timeoutLoser = 0;
     state.aiThinking = false;
     state.roundPoints = { 1: 0, 2: 0 };
+    state.lastAiMove = null;
+    state.styleSamples = [];
+    document.body.classList.toggle('size-19', state.size === 19);
+    const mm = document.getElementById('maxMovesText');
+    if (mm) mm.textContent = maxMoves();
 
     if (state.mode === 'pve') {
       state.humanColor = state.firstPlayer === 'human' ? 1 : 2;
@@ -1830,6 +2228,57 @@
       return best;
     }
 
+    /* ---------- 自主学习：随经验升级的针对性策略 ---------- */
+    if (diff === 'learn') {
+      const p = learnProfile();
+      scored.forEach(s => {
+        s.total = s.atk + s.def * p.defend + learnBias(s.x, s.y) +
+          (p.noise ? Math.random() * p.noise : 0);
+      });
+      scored.sort((a, b) => b.total - a.total);
+
+      if (p.strongCombo) {
+        for (const c of scored) {
+          board[c.y][c.x] = ai;
+          const alive = countPlayerWinPoints(board, ai, size, 2) >= 2;
+          board[c.y][c.x] = 0;
+          if (alive) return c;
+        }
+        const urgent = scored.filter(c => {
+          board[c.y][c.x] = human;
+          const danger = countPlayerWinPoints(board, human, size, 2) >= 2;
+          board[c.y][c.x] = 0;
+          return danger;
+        });
+        if (urgent.length) {
+          urgent.sort((a, b) => b.def - a.def);
+          return urgent[0];
+        }
+      }
+
+      const top = scored.slice(0, Math.min(p.top, scored.length));
+      let best = top[0];
+      let bestVal = -Infinity;
+      for (const c of top) {
+        board[c.y][c.x] = ai;
+        if (getWinLine(board, c.x, c.y, ai, size)) {
+          board[c.y][c.x] = 0;
+          return c;
+        }
+        let oppBest = 0;
+        if (p.level >= 3) {
+          for (const hc of getCandidates(board, size)) {
+            const s = pointScore(board, hc.x, hc.y, human, size);
+            if (s > oppBest) oppBest = s;
+          }
+        }
+        const val = c.atk + c.def * p.defend + learnBias(c.x, c.y) - oppBest * 0.6;
+        board[c.y][c.x] = 0;
+        if (val > bestVal) { bestVal = val; best = c; }
+      }
+      return best;
+    }
+
     /* ---------- 地狱 / 变态 ---------- */
 
     for (const c of scored) {
@@ -1892,12 +2341,8 @@
   }
 
   /* ========================================================
-     主题 / 设置 UI
+     设置 UI（主题函数见上方「主题切换」）
      ======================================================== */
-  function applyTheme() {
-    document.body.classList.toggle('theme-insane', isInsane());
-  }
-
   function updateForbiddenSwitch() {
     const chk = document.getElementById('chkForbidden');
     if (!chk) return;
@@ -1979,6 +2424,9 @@
     document.getElementById('btnUndo').disabled = undoDisabled;
     document.getElementById('btnUndo').title = isInsane() ? '变态模式禁止悔棋' : '';
 
+    const mc = document.getElementById('moveCount');
+    if (mc) mc.textContent = state.moves.length + ' / ' + maxMoves() + ' 手';
+    updateLearnUI();
     renderTimer();
   }
 
@@ -2150,12 +2598,190 @@
       state.difficulty = v;
       if (v === 'hell') showToast('地狱难度已启用 · 胜 +30 / 负 -5 / 平 0');
       else if (v === 'insane') showToast('变态难度已启用 · 胜 +60 / 超时 -5 / 限时 10 秒');
+      else if (v === 'learn') showToast('自主学习已启用 · AI 将逐步积累你的落子习惯与棋风');
       else showToast('电脑难度：' + btn.textContent.trim());
+      updateSettingVisibility();
       newRound(true);
     } else if (g === 'first') {
       state.firstPlayer = v;
       newRound(true);
     }
+  }
+
+  /* ========================================================
+     棋局 JSON 导入 / 导出
+     ======================================================== */
+  function stamp() {
+    const d = new Date(), p = v => (v < 10 ? '0' : '') + v;
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
+  }
+  function downloadText(filename, text, mime) {
+    try {
+      const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 0);
+      return true;
+    } catch (e) { return false; }
+  }
+  function pickFile(input) {
+    return new Promise((resolve, reject) => {
+      input.value = '';
+      input.onchange = () => {
+        const f = input.files && input.files[0];
+        if (!f) { reject(new Error('未选择文件')); return; }
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('文件读取失败'));
+        reader.readAsText(f, 'utf-8');
+      };
+      input.click();
+    });
+  }
+  function exportGame() {
+    const data = {
+      format: 'GOMOKU-GAME', version: 1, app: 'guyun-gomoku-web-ii',
+      exportedAt: new Date().toISOString(),
+      settings: {
+        boardSize: state.size, mode: state.mode, pvpMode: state.pvpMode,
+        difficulty: state.difficulty, firstPlayer: state.firstPlayer,
+        forbidden: state.forbidden
+      },
+      rules: { moveLimit: maxMoves(), forbidden: isForbiddenActive() },
+      state: {
+        current: state.current, gameOver: state.gameOver, winner: state.winner,
+        winLine: state.winLine, timeoutLoser: state.timeoutLoser,
+        scores: { 1: state.scores[1], 2: state.scores[2] },
+        roundPoints: { 1: state.roundPoints[1], 2: state.roundPoints[2] },
+        timerElapsed: state.timer.elapsed
+      },
+      moves: state.moves.map(m => ({ x: m.x, y: m.y, player: m.player }))
+    };
+    const ok = downloadText('gomoku-ii-game-' + state.size + 'x' + state.size + '-' + stamp() + '.json',
+      JSON.stringify(data, null, 2), 'application/json;charset=utf-8');
+    showToast(ok ? '棋局已导出为 JSON 文件' : '导出失败，请检查浏览器下载权限');
+  }
+  function numOr(v, def) {
+    return (typeof v === 'number' && isFinite(v) && v >= 0) ? v : def;
+  }
+  function importGame(text) {
+    const o = JSON.parse(text);
+    if (!o || o.format !== 'GOMOKU-GAME' || o.version !== 1) throw new Error('不是受支持的棋局 JSON 文件');
+    const s = o.settings || {};
+    const size = parseInt(s.boardSize, 10);
+    if (SIZES.indexOf(size) < 0) throw new Error('棋盘尺寸无效');
+    if (!Array.isArray(o.moves)) throw new Error('棋谱数据缺失');
+
+    const board = Array.from({ length: size }, () => new Array(size).fill(0));
+    const moves = [];
+    for (let i = 0; i < o.moves.length; i++) {
+      const m = o.moves[i];
+      const x = m && (m.x | 0), y = m && (m.y | 0);
+      const player = m && (m.player === 2 ? 2 : m.player === 1 ? 1 : 0);
+      if (x < 0 || y < 0 || x >= size || y >= size || !player) throw new Error('第 ' + (i + 1) + ' 手坐标或颜色无效');
+      if (board[y][x] !== 0) throw new Error('第 ' + (i + 1) + ' 手落点重复');
+      if (player !== (i % 2 === 0 ? 1 : 2)) throw new Error('第 ' + (i + 1) + ' 手先后手顺序不一致');
+      board[y][x] = player;
+      moves.push({ x, y, player });
+    }
+
+    const st = o.state || {};
+    if (typeof st.current === 'number' && ![1, 2].includes(st.current)) throw new Error('当前回合无效');
+    if (st.moves && st.moves !== moves.length) throw new Error('手数与棋谱不一致');
+
+    stopTimer();
+    stopTurnTimer();
+    state.roundId++;
+    state.aiThinking = false;
+    state.size = size;
+    state.board = board;
+    state.moves = moves;
+    state.mode = (s.mode === 'pve' || s.mode === 'pvp') ? s.mode : 'pvp';
+    state.pvpMode = s.pvpMode === 'insane' ? 'insane' : 'normal';
+    state.difficulty = ['easy','normal','hard','hell','insane','learn'].includes(s.difficulty) ? s.difficulty : 'normal';
+    state.firstPlayer = s.firstPlayer === 'ai' ? 'ai' : 'human';
+    state.humanColor = state.mode === 'pve' ? (state.firstPlayer === 'human' ? 1 : 2) : 0;
+    state.forbidden = state.pvpMode === 'insane' || state.difficulty === 'insane' ? true : !!s.forbidden;
+    state.gameOver = !!st.gameOver;
+    state.winner = [0, 1, 2].includes(st.winner) ? st.winner : 0;
+    state.winLine = Array.isArray(st.winLine) ? st.winLine : null;
+    if (state.gameOver && !state.winLine && state.winner && moves.length) {
+      const last = moves[moves.length - 1];
+      state.winLine = getWinLine(board, last.x, last.y, last.player, size);
+    }
+    state.timeoutLoser = [0, 1, 2].includes(st.timeoutLoser) ? st.timeoutLoser : 0;
+    state.current = [1, 2].includes(st.current) ? st.current : (moves.length % 2 === 0 ? 1 : 2);
+    state.scores = { 1: numOr(st.scores && st.scores[1], 0), 2: numOr(st.scores && st.scores[2], 0) };
+    state.roundPoints = {
+      1: numOr(st.roundPoints && st.roundPoints[1], 0),
+      2: numOr(st.roundPoints && st.roundPoints[2], 0)
+    };
+    state.lastAiMove = null;
+    state.styleSamples = [];
+    resetTimer();
+    state.timer.elapsed = numOr(st.timerElapsed, 0);
+    if (moves.length && !state.gameOver) startTimer();
+
+    saveScores();
+    document.body.classList.toggle('size-19', size === 19);
+    const mm = document.getElementById('maxMovesText');
+    if (mm) mm.textContent = maxMoves();
+    resizeCanvas();
+    applyTheme();
+    updateForbiddenSwitch();
+    updateSettingVisibility();
+    syncSegments();
+    updateUI();
+    draw();
+
+    if (isInsane() && !state.gameOver) startTurnTimer();
+    if (state.mode === 'pve' && state.current !== state.humanColor && !state.gameOver) scheduleAI();
+    showToast('棋局已导入：' + size + '×' + size + ' · ' + moves.length + ' 手' + (state.gameOver ? '（已结束）' : ''));
+  }
+
+  /* ========================================================
+     GQL 学习库导入 / 导出
+     ======================================================== */
+  function exportLearnGql() {
+    const payload = {
+      format: 'GOMOKU-LEARN', version: 1, app: 'guyun-gomoku-web-ii',
+      exportedAt: new Date().toISOString(), library: normalizeLearn(LEARN)
+    };
+    const text = 'GQL/1.0 GOMOKU-LEARN\n' +
+      '# Gomoku Learning Library - do not edit manually\n' +
+      '# games=' + LEARN.games + ' level=' + learnLevel() + '\n' +
+      JSON.stringify(payload, null, 2) + '\n';
+    const ok = downloadText('gomoku-learn-' + stamp() + '.gql', text, 'text/plain;charset=utf-8');
+    showToast(ok ? '学习库已导出为 GQL 文件' : '导出失败，请检查浏览器下载权限');
+  }
+  function importLearnGql(text) {
+    const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+    if (!/^GQL\/1\.0\s+GOMOKU-LEARN\s*$/.test(lines[0].trim())) throw new Error('不是受支持的 GQL 学习库文件');
+    const start = text.indexOf('{'), end = text.lastIndexOf('}');
+    if (start < 0 || end <= start) throw new Error('GQL 数据段缺失');
+    const o = JSON.parse(text.slice(start, end + 1));
+    if (!o || o.format !== 'GOMOKU-LEARN' || o.version !== 1 || !o.library) {
+      throw new Error('GQL 学习库版本或格式不匹配');
+    }
+    LEARN = normalizeLearn(o.library);
+    saveLearn();
+    updateLearnUI();
+    showToast('学习库已导入：' + LEARN.games + ' 局 · Lv.' + learnLevel());
+  }
+  function syncSegments() {
+    document.querySelectorAll('.segmented').forEach(group => {
+      const g = group.dataset.group;
+      let v = null;
+      if (g === 'mode') v = state.mode;
+      else if (g === 'pvpMode') v = state.pvpMode;
+      else if (g === 'difficulty') v = state.difficulty;
+      else if (g === 'first') v = state.firstPlayer;
+      else if (g === 'size') v = state.size;
+      if (v === null) return;
+      group.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.value === String(v)));
+    });
   }
 
   /* ========================================================
@@ -2216,6 +2842,28 @@
 
     document.getElementById('btnRestart').addEventListener('click', () => newRound());
     document.getElementById('btnUndo').addEventListener('click', undo);
+    document.getElementById('btnThemeToggle').addEventListener('click', toggleTheme);
+
+    document.getElementById('btnExportGame').addEventListener('click', exportGame);
+    document.getElementById('btnImportGame').addEventListener('click', () => {
+      pickFile(document.getElementById('gameFileInput'))
+        .then(importGame)
+        .catch(err => showToast('棋局导入失败：' + (err && err.message ? err.message : '文件格式错误')));
+    });
+    document.getElementById('btnExportLearn').addEventListener('click', exportLearnGql);
+    document.getElementById('btnImportLearn').addEventListener('click', () => {
+      if (!window.confirm('导入将覆盖当前学习库，确定继续？')) return;
+      pickFile(document.getElementById('gqlFileInput'))
+        .then(importLearnGql)
+        .catch(err => showToast('学习库导入失败：' + (err && err.message ? err.message : '文件格式错误')));
+    });
+    document.getElementById('btnResetLearn').addEventListener('click', () => {
+      if (!window.confirm('确定清空本机学习库？该操作不可撤销，建议先导出 GQL 备份。')) return;
+      LEARN = defaultLearn();
+      saveLearn();
+      updateLearnUI();
+      showToast('学习库已清空');
+    });
 
     document.getElementById('btnResetScore').addEventListener('click', () => {
       state.scores = { 1: 0, 2: 0 };
@@ -2240,6 +2888,8 @@
     document.getElementById('rowDifficulty').style.display = isPve ? '' : 'none';
     document.getElementById('rowFirst').style.display = isPve ? '' : 'none';
     document.getElementById('rowPvpMode').style.display = isPve ? 'none' : '';
+    const rowLearn = document.getElementById('rowLearn');
+    rowLearn.style.display = (isPve && state.difficulty === 'learn' && !isInsane()) ? '' : 'none';
   }
 
   function initModals() {
@@ -2386,6 +3036,11 @@
     state.humanColor = 0;
     state.current = 1;
     state.roundPoints = { 1: 0, 2: 0 };
+    state.styleSamples = [];
+    state.lastAiMove = null;
+    document.body.classList.toggle('size-19', state.size === 19);
+    const mm = document.getElementById('maxMovesText');
+    if (mm) mm.textContent = maxMoves();
 
     bindEvents();
     initModals();
