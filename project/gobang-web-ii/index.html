@@ -221,7 +221,7 @@
 
   /* ---------- Layout ---------- */
   .layout {
-    max-width: 1080px;
+    max-width: 1180px;
     margin: 0 auto;
     padding: 16px;
     display: grid;
@@ -369,12 +369,24 @@
     -webkit-user-select: none;
   }
 
-  .actions {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
-    padding-top: 14px;
+  /* 棋盘下方四按钮：整体宽度与棋盘一致，左右两端对齐 */
+  .board-wrap { min-width: 0; }
+  .board-actions {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+    max-width: 100%;
+    margin: 10px auto 0;
   }
-  .actions .btn { padding: 10px 12px; font-size: 13px; min-width: 0; }
-  .actions .btn-wide { grid-column: 1 / -1; }
+  .board-actions .btn {
+    min-width: 0; padding: 10px 6px;
+    font-size: 13px; white-space: nowrap;
+  }
+  .actions-bottom {
+    display: flex; justify-content: center; padding-top: 12px;
+  }
+  .actions-bottom .btn { flex: 0 1 200px; }
 
   /* ---------- Buttons ---------- */
   .btn {
@@ -769,14 +781,17 @@
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
   /* ---------- 19 路棋盘：放大棋盘区，侧栏适度收窄 ---------- */
-  body.size-19 .layout { max-width: 1240px; grid-template-columns: minmax(0,1fr) 310px; }
+  body.size-19 .layout { max-width: 1280px; grid-template-columns: minmax(0,1fr) 310px; }
   body.size-19 .board-card { padding: 16px; }
   body.size-19 .segmented-6 button { padding: 7px 1px; font-size: 11.5px; }
-  @media (max-width: 880px) {
-    body.size-19 .layout { grid-template-columns: 1fr; max-width: none; }
+  @media (max-width: 1020px) {
+    body.size-19 .layout { grid-template-columns: 1fr; max-width: 860px; }
   }
 
   /* ---------- Responsive ---------- */
+  @media (max-width: 1020px) {
+    .layout { grid-template-columns: 1fr; max-width: 860px; }
+  }
   @media (max-width: 880px) {
     .layout { grid-template-columns: 1fr; padding: 12px; gap: 12px; }
     .app-bar { height: 54px; padding: 0 12px; gap: 8px; }
@@ -788,8 +803,16 @@
     .board-card { padding: 12px 12px 10px; }
     .side { order: 2; }
     .btn { padding: 10px 16px; font-size: 13px; flex: 1; min-width: 96px; }
-    .actions { gap: 6px; }
+    .board-actions .btn { flex: none; min-width: 0; padding: 9px 4px; font-size: 12px; }
+    .actions-bottom .btn { flex: 0 1 200px; }
     .hell-actions .btn { flex: 1; min-width: 0; }
+  }
+
+  @media (max-width: 680px) {
+    /* 窄屏下按钮改为棋盘下方两行两列，仍与棋盘两端对齐 */
+    .board-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 8px; }
+    .board-actions .btn { flex: none; font-size: 13px; padding: 10px 8px; }
+    .actions-bottom { padding-top: 10px; }
   }
 
   @media (max-width: 600px) {
@@ -831,6 +854,8 @@
     .timer { padding: 4px 8px; font-size: 13px; gap: 4px; }
     .turn { font-size: 14px; gap: 7px; }
     .dot { width: 16px; height: 16px; }
+    .board-actions .btn { font-size: 12px; padding: 9px 4px; }
+    .board-card { padding: 10px 8px 8px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -883,12 +908,15 @@
       <canvas id="board"></canvas>
     </div>
 
-    <div class="actions">
+    <div class="board-actions" id="boardActions">
       <button class="btn btn-primary" id="btnRestart">重新开始</button>
       <button class="btn btn-outline" id="btnUndo">悔棋</button>
       <button class="btn btn-outline" id="btnExportGame" title="导出当前棋局为 JSON 文件">导出棋局</button>
       <button class="btn btn-outline" id="btnImportGame" title="从 JSON 文件恢复棋局">导入棋局</button>
-      <button class="btn btn-text btn-wide" id="btnResetScore">重置积分</button>
+    </div>
+
+    <div class="actions actions-bottom">
+      <button class="btn btn-text" id="btnResetScore">重置积分</button>
     </div>
   </section>
 
@@ -1127,7 +1155,20 @@
   const SETTINGS_KEY = 'guyun_gomoku_settings_open_v1';
   const LEARN_KEY    = 'guyun_gomoku_learn_v2';
   const THEME_KEY    = 'guyun_gomoku_theme_v2';
+  const SESSION_KEY  = 'guyun_gomoku_session_v1_ii';
   const SIZES        = [10, 12, 15, 19];
+
+  // 隐私模式或配额不足时 localStorage 可能抛错，统一静默降级
+  function storageRead(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+  function storageWrite(key, text) {
+    try { localStorage.setItem(key, text); return true; } catch (e) { return false; }
+  }
+  function storageRemove(key) {
+    try { localStorage.removeItem(key); } catch (e) { /* ignore */ }
+  }
+  let suppressProgressSave = false;  // 启动恢复期间禁止默认局面覆盖存档
 
   const DIFFICULTY_LABELS = {
     easy: '简单',
@@ -1408,6 +1449,8 @@
     canvas.height = Math.round(S * dpr);
     canvas.style.width  = S + 'px';
     canvas.style.height = S + 'px';
+    const actionBar = document.getElementById('boardActions');
+    if (actionBar) actionBar.style.width = S + 'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     cellSize = S / (state.size + 1);
@@ -1680,6 +1723,7 @@
     }
 
     state.current = 3 - player;
+    saveProgress();
     draw();
     updateUI();
 
@@ -1761,6 +1805,7 @@
     }
 
     saveScores();
+    saveProgress();
     draw();
     updateUI();
 
@@ -1810,6 +1855,7 @@
 
     if (state.moves.length === 0) resetTimer();
 
+    saveProgress();
     draw();
     updateUI();
 
@@ -1856,6 +1902,7 @@
     applyTheme();
     updateForbiddenSwitch();
     updateUI();
+    if (!suppressProgressSave) saveProgress();
 
     if (!silent) {
       let tip;
@@ -2447,10 +2494,11 @@
      ======================================================== */
   function loadScores() {
     try {
-      const raw = localStorage.getItem(SCORE_KEY);
+      const raw = storageRead(SCORE_KEY);
       if (!raw) return;
       const obj = JSON.parse(raw);
-      if (obj && typeof obj.black === 'number' && typeof obj.white === 'number') {
+      const valid = v => typeof v === 'number' && isFinite(v) && v >= 0;
+      if (obj && valid(obj.black) && valid(obj.white)) {
         state.scores = { 1: obj.black, 2: obj.white };
       }
     } catch (e) { /* ignore */ }
@@ -2640,8 +2688,8 @@
       input.click();
     });
   }
-  function exportGame() {
-    const data = {
+  function gameData() {
+    return {
       format: 'GOMOKU-GAME', version: 1, app: 'guyun-gomoku-web-ii',
       exportedAt: new Date().toISOString(),
       settings: {
@@ -2659,15 +2707,44 @@
       },
       moves: state.moves.map(m => ({ x: m.x, y: m.y, player: m.player }))
     };
+  }
+  // 会话快照 = 棋局 JSON + 学习库，刷新后一并恢复
+  function sessionData() {
+    const d = gameData();
+    d.sessionVersion = 1;
+    d.learning = normalizeLearn(LEARN);
+    return d;
+  }
+  function saveProgress() {
+    try { return storageWrite(SESSION_KEY, JSON.stringify(sessionData())); }
+    catch (e) { return false; }
+  }
+  function restoreProgress() {
+    const raw = storageRead(SESSION_KEY);
+    if (!raw) return false;
+    try {
+      const o = JSON.parse(raw);
+      if (!o || o.format !== 'GOMOKU-GAME' || o.version !== 1) throw new Error('会话格式无效');
+      applyGameData(o, { silent: true, fromStorage: true });
+      return true;
+    } catch (e) {
+      storageRemove(SESSION_KEY);
+      return false;
+    }
+  }
+  function exportGame() {
     const ok = downloadText('gomoku-ii-game-' + state.size + 'x' + state.size + '-' + stamp() + '.json',
-      JSON.stringify(data, null, 2), 'application/json;charset=utf-8');
+      JSON.stringify(gameData(), null, 2), 'application/json;charset=utf-8');
     showToast(ok ? '棋局已导出为 JSON 文件' : '导出失败，请检查浏览器下载权限');
   }
   function numOr(v, def) {
     return (typeof v === 'number' && isFinite(v) && v >= 0) ? v : def;
   }
   function importGame(text) {
-    const o = JSON.parse(text);
+    applyGameData(JSON.parse(text));
+  }
+  function applyGameData(o, opts) {
+    opts = opts || {};
     if (!o || o.format !== 'GOMOKU-GAME' || o.version !== 1) throw new Error('不是受支持的棋局 JSON 文件');
     const s = o.settings || {};
     const size = parseInt(s.boardSize, 10);
@@ -2737,8 +2814,18 @@
     draw();
 
     if (isInsane() && !state.gameOver) startTurnTimer();
+    if (opts.fromStorage && o.learning) {
+      LEARN = normalizeLearn(o.learning);
+      saveLearn();
+      updateLearnUI();
+    }
+    saveProgress();
     if (state.mode === 'pve' && state.current !== state.humanColor && !state.gameOver) scheduleAI();
-    showToast('棋局已导入：' + size + '×' + size + ' · ' + moves.length + ' 手' + (state.gameOver ? '（已结束）' : ''));
+    if (opts.silent) {
+      showToast(state.gameOver ? '已恢复上次的对局（已结束）' : '已恢复上次的对局');
+    } else {
+      showToast('棋局已导入：' + size + '×' + size + ' · ' + moves.length + ' 手' + (state.gameOver ? '（已结束）' : ''));
+    }
   }
 
   /* ========================================================
@@ -3049,6 +3136,14 @@
     updateForbiddenSwitch();
     resizeCanvas();
     updateUI();
+    suppressProgressSave = true;
+    restoreProgress();
+    suppressProgressSave = false;
+
+    window.addEventListener('beforeunload', saveProgress);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') saveProgress();
+    });
   }
 
   if (document.readyState === 'loading') {

@@ -762,7 +762,20 @@
   var SETTINGS_OPEN_KEY = 'guyun_settings_menu_open_v1';
   var LEARN_KEY = 'guyun_gomoku_learn_v1';
   var THEME_KEY = 'guyun_gomoku_theme_v1';
+  var SESSION_KEY = 'guyun_gomoku_session_v1_i';
   var SIZES = [10, 12, 15, 19];
+
+  // localStorage 可能因隐私模式 / 配额被禁用，所有读写都必须静默降级
+  function storageRead(key){
+    try{ return localStorage.getItem(key); }catch(e){ return null; }
+  }
+  function storageWrite(key, text){
+    try{ localStorage.setItem(key, text); return true; }catch(e){ return false; }
+  }
+  function storageRemove(key){
+    try{ localStorage.removeItem(key); }catch(e){}
+  }
+  var suppressProgressSave = false;  // 启动恢复期间禁止默认局面覆盖存档
 
   var state = {
     boardSize: 15,
@@ -830,7 +843,9 @@
       var raw = localStorage.getItem(STORE_KEY);
       if(!raw) return defaultScores();
       var o = JSON.parse(raw), d = defaultScores();
-      for(var k in d){ if(typeof o[k] === 'number') d[k] = o[k]; }
+      for(var k in d){
+        if(typeof o[k] === 'number' && isFinite(o[k]) && o[k] >= 0) d[k] = o[k];
+      }
       return d;
     }catch(e){ return defaultScores(); }
   }
@@ -1945,6 +1960,7 @@
     lastTick = performance.now();
     resizeCanvas();
     updateUI();
+    if(!suppressProgressSave) saveProgress();
     maybeAiMove();
   }
 
@@ -1999,6 +2015,7 @@
     state.turnStartAt = performance.now();   // 新回合重新计时
     state.timeoutLoser = 0;
     hover = null;
+    saveProgress();
     updateUI();
     drawBoard();
     maybeAiMove();
@@ -2073,7 +2090,7 @@
       scores.pvePoints += clampLoss(scores.pvePoints, hRaw);
       scores.aiPoints   += clampLoss(scores.aiPoints, aRaw);
     }
-    saveScores(); renderScores();
+    saveScores(); renderScores(); saveProgress();
 
     var msg, type = winner === 0 ? 'draw' : 'win';
     if(winner === 0){
@@ -2165,6 +2182,7 @@
     state.turnStartAt = performance.now();
     state.timeoutLoser = 0;
     hover = null;
+    saveProgress();
     updateUI();
     drawBoard();
     maybeAiMove();
@@ -2276,8 +2294,8 @@
       input.click();
     });
   }
-  function exportGame(){
-    var data = {
+  function gameData(){
+    return {
       format:'GOMOKU-GAME', version:1, app:'guyun-gomoku-web-i',
       exportedAt:new Date().toISOString(),
       settings:{
@@ -2299,15 +2317,45 @@
       scores:Object.assign({}, scores),
       moves:state.history.map(function(m){ return {r:m.r, c:m.c, color:m.color}; })
     };
+  }
+  // 会话快照在棋局 JSON 基础上附带学习库，用于刷新后完整恢复
+  function sessionData(){
+    var d = gameData();
+    d.sessionVersion = 1;
+    d.learning = normalizeLearn(LEARN);
+    return d;
+  }
+  function saveProgress(){
+    try{ return storageWrite(SESSION_KEY, JSON.stringify(sessionData())); }
+    catch(e){ return false; }
+  }
+  function restoreProgress(){
+    var raw = storageRead(SESSION_KEY);
+    if(!raw) return false;
+    try{
+      var o = JSON.parse(raw);
+      if(!o || o.format !== 'GOMOKU-GAME' || o.version !== 1) throw new Error('会话格式无效');
+      applyGameData(o, {silent:true, fromStorage:true});
+      return true;
+    }catch(e){
+      // 数据缺失或损坏时静默丢弃，游戏以默认状态继续运行
+      storageRemove(SESSION_KEY);
+      return false;
+    }
+  }
+  function exportGame(){
     var ok = downloadText('gomoku-game-' + N + 'x' + N + '-' + stamp() + '.json',
-                          JSON.stringify(data, null, 2), 'application/json;charset=utf-8');
+                          JSON.stringify(gameData(), null, 2), 'application/json;charset=utf-8');
     setStatus(ok ? '棋局已导出为 JSON 文件' : '导出失败，请检查浏览器下载权限', ok ? '' : 'warn');
   }
   function validNumber(v, def){
     return (typeof v === 'number' && isFinite(v) && v >= 0) ? v : def;
   }
   function importGame(text){
-    var o = JSON.parse(text);
+    applyGameData(JSON.parse(text));
+  }
+  function applyGameData(o, opts){
+    opts = opts || {};
     if(!o || o.format !== 'GOMOKU-GAME' || o.version !== 1) throw new Error('不是受支持的棋局 JSON 文件');
     var s = o.settings || {};
     var size = parseInt(s.boardSize, 10);
@@ -2378,7 +2426,16 @@
     syncSegments(); syncSettingsFields();
     lastTick = performance.now();
     resizeCanvas(); updateUI(); drawBoard();
-    setStatus('棋局已导入：' + N + '×' + N + ' · ' + history.length + ' 手' + (state.gameOver ? '（已结束）' : ''), 'win');
+    if(opts.fromStorage && o.learning){
+      LEARN = normalizeLearn(o.learning);
+      saveLearn(); updateLearnUI();
+    }
+    saveProgress();
+    if(opts.silent){
+      setStatus(state.gameOver ? '已恢复上次的对局（已结束）' : '已恢复上次的对局');
+    }else{
+      setStatus('棋局已导入：' + N + '×' + N + ' · ' + history.length + ' 手' + (state.gameOver ? '（已结束）' : ''), 'win');
+    }
     maybeAiMove();
   }
 
@@ -2609,7 +2666,16 @@
   syncVariantActive();
   syncSettingsFields();
   applySettingsOpen(readSettingsOpen(), false);
+  suppressProgressSave = true;
   initGame();
+  restoreProgress();
+  suppressProgressSave = false;
+
+  // 离开页面前再存一次，覆盖计时器等未触发保存的细微变化
+  window.addEventListener('beforeunload', saveProgress);
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState === 'hidden') saveProgress();
+  });
 })();
 </script>
 </body>
