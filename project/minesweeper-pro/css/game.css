@@ -1,0 +1,630 @@
+/* ==========================================================================
+   扫雷游戏页面样式（首页 / 对局 / 统计 / 结算）
+   ========================================================================== */
+
+/* ---------------- 首页：难度列表 ---------------- */
+/* 窄屏上下堆叠；宽屏在文件末尾切换为左右两栏 */
+.home-cols { display: block; }
+
+.m-item__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--m-text-3);
+}
+.m-item__meta .sep { opacity: .5; }
+.m-item__desc { margin-top: 2px; font-size: 12.5px; color: var(--m-text-2); line-height: 1.45; }
+
+.d-wheelchair { background: linear-gradient(135deg, #34c759, #1fae5b); }
+.d-easy { background: linear-gradient(135deg, #4c96ff, #3482ff); }
+.d-normal { background: linear-gradient(135deg, #ffb020, #ff8a1a); }
+.d-hard { background: linear-gradient(135deg, #ff7a45, #f5453b); }
+.d-hell { background: linear-gradient(135deg, #8b5cf6, #5b21b6); }
+.d-custom { background: linear-gradient(135deg, #64748b, #475569); }
+
+/* 难度列表：选中项整行高亮，一眼看出「现在选的是哪个」
+   圆角必须与外层 .m-card 一致，否则首/末项的描边会被 overflow:hidden
+   裁出「顶部直角、底部圆角」的不对称效果 */
+#difficulty-list .m-item.is-selected {
+  background: var(--m-primary-soft);
+  box-shadow: inset 0 0 0 1.5px var(--m-primary);
+  border-radius: var(--m-r-lg);
+}
+/* 选中项自带圆角后，分隔线会伸进圆角缺口，直接隐藏更干净 */
+#difficulty-list .m-item.is-selected::before { display: none; }
+#difficulty-list .m-item.is-selected .m-item__title { color: var(--m-primary); }
+
+/* 开始按钮：主标题 + 当前配置副标题 */
+.m-btn--stack {
+  height: auto;
+  padding: 11px 16px;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.3;
+}
+.m-btn__main { font-size: 16px; font-weight: 600; }
+.m-btn__sub { font-size: 12px; font-weight: 400; opacity: .82; }
+
+/* 继续游戏卡片 */
+.m-continue {
+  margin-top: 10px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: linear-gradient(135deg, var(--m-primary-soft), transparent 70%), var(--m-card);
+}
+.m-continue__top { display: flex; align-items: center; gap: 12px; }
+.m-continue__top .m-dot { background: var(--m-primary); }
+.m-continue__info { flex: 1; min-width: 0; }
+.m-continue__info h3 { font-size: 16px; font-weight: 600; }
+.m-continue__info p { font-size: 12.5px; color: var(--m-text-3); margin-top: 2px; }
+.m-continue__bar { height: 6px; border-radius: 6px; background: var(--m-card-3); overflow: hidden; }
+.m-continue__bar i { display: block; height: 100%; border-radius: 6px; background: var(--m-primary); transition: width 300ms var(--m-ease); }
+.m-continue__actions { display: flex; gap: 10px; }
+.m-continue__actions .m-btn { flex: 1; }
+
+/* ---------------- 对局页 ---------------- */
+.game-topbar { padding-bottom: 4px; }
+.game-topbar__title { flex: 1; min-width: 0; text-align: center; }
+.game-topbar__title h2 {
+  font-size: 17px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.game-topbar__title p { font-size: 12px; color: var(--m-text-3); margin-top: 1px; }
+
+/* 带文字的顶栏按钮：比纯图标更容易看懂 */
+.m-textbtn {
+  flex: none;
+  height: 36px;
+  padding: 0 12px 0 8px;
+  border-radius: var(--m-r-pill);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--m-text-2);
+  background: var(--m-card);
+  box-shadow: var(--m-shadow-1);
+  transition: transform 150ms var(--m-ease), background 150ms;
+}
+.m-textbtn svg { width: 18px; height: 18px; flex: none; }
+.m-textbtn:active { transform: scale(.94); background: var(--m-card-2); }
+
+.hud {
+  flex: none;
+  width: 100%;
+  max-width: var(--m-page-max);
+  margin: 0 auto;
+  padding: 6px 18px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.hud__capsule {
+  flex: 1;
+  max-width: 158px;
+  height: 50px;
+  padding: 0 14px;
+  border-radius: var(--m-r-lg);
+  background: var(--m-card);
+  box-shadow: var(--m-shadow-1);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.hud__capsule svg { width: 22px; height: 22px; flex: none; }
+/* 数值 + 文字标签：不用猜这个数字是什么意思 */
+.hud__txt { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; }
+.hud__txt b {
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .5px;
+}
+.hud__txt small { font-size: 11px; color: var(--m-text-2); font-weight: 400; }
+.hud__capsule.is-negative .hud__txt b { color: var(--m-danger); }
+
+.hud__face {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--m-card);
+  box-shadow: var(--m-shadow-1);
+  font-size: 26px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  transition: transform 150ms var(--m-ease);
+}
+.hud__face:active { transform: scale(.9); }
+
+.board-area {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  overflow: auto;
+  padding: 2px 12px 10px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+.board-area::-webkit-scrollbar { width: 6px; height: 6px; }
+.board-area::-webkit-scrollbar-thumb { background: var(--m-line-strong); border-radius: 6px; }
+
+.board-wrap { margin: auto; padding: 4px; }
+
+.board {
+  --cell: 34px;
+  --gap: 3px;
+  --cols: 9;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), var(--cell));
+  grid-auto-rows: var(--cell);
+  gap: var(--gap);
+  padding: clamp(8px, calc(var(--cell) * .16), 14px);
+  background: var(--m-card);
+  border-radius: var(--m-r-lg);
+  box-shadow: var(--m-shadow-1);
+  touch-action: manipulation;
+  transition: transform 200ms var(--m-ease);
+}
+.board.is-shake { animation: boardShake 420ms var(--m-ease); }
+
+/* ---------------- 单元格 ---------------- */
+.cell {
+  width: var(--cell);
+  height: var(--cell);
+  border-radius: calc(var(--cell) * .26);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: calc(var(--cell) * .58);
+  line-height: 1;
+  background: var(--cell-bg);
+  box-shadow: var(--cell-shadow);
+  border: 1px solid var(--cell-border);
+  color: var(--cell-text);
+  transition: transform 120ms var(--m-ease), background 140ms, border-color 140ms;
+  position: relative;
+  overflow: hidden;
+}
+.cell.is-pressed { transform: scale(.88); }
+
+.cell.is-open {
+  background: var(--cell-open);
+  border-color: transparent;
+  box-shadow: none;
+  animation: cellOpen 180ms var(--m-ease);
+}
+.cell.n1 { color: var(--n1); }
+.cell.n2 { color: var(--n2); }
+.cell.n3 { color: var(--n3); }
+.cell.n4 { color: var(--n4); }
+.cell.n5 { color: var(--n5); }
+.cell.n6 { color: var(--n6); }
+.cell.n7 { color: var(--n7); }
+.cell.n8 { color: var(--n8); }
+
+.cell.is-flag::after,
+.cell.is-mine::after,
+.cell.is-wrong::after {
+  content: "";
+  width: 66%;
+  height: 66%;
+  background: center / contain no-repeat;
+}
+.cell.is-flag::after { background-image: var(--icon-flag); }
+.cell.is-mine::after { background-image: var(--icon-mine); }
+.cell.is-wrong::after { background-image: var(--icon-wrong); }
+
+.cell.is-flag { animation: flagPop 200ms var(--m-ease); }
+.cell.is-q { color: var(--m-accent); font-size: calc(var(--cell) * .62); }
+.cell.is-q.is-open { color: inherit; }
+
+.cell.is-mine { background: var(--cell-open); border-color: transparent; box-shadow: none; }
+.cell.is-boom {
+  background: var(--m-danger);
+  border-color: transparent;
+  animation: boomPop 380ms var(--m-ease);
+}
+.cell.is-boom::after { background-image: var(--icon-mine-white); }
+.cell.is-wrong { background: var(--cell-open); border-color: transparent; box-shadow: none; }
+.cell.is-win-flag { animation: winPulse 600ms var(--m-ease) both; }
+
+/* ---------------- 生成中遮罩 ---------------- */
+.board-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  background: rgba(128, 128, 128, .18);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+.board-mask__box {
+  padding: 16px 22px;
+  border-radius: var(--m-r-lg);
+  background: var(--m-card);
+  box-shadow: var(--m-shadow-2);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14.5px;
+  font-weight: 500;
+}
+.m-spinner {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2.5px solid var(--m-primary-soft);
+  border-top-color: var(--m-primary);
+  animation: spin 800ms linear infinite;
+}
+
+/* ---------------- 底部操作栏 ---------------- */
+.game-bar {
+  flex: none;
+  width: 100%;
+  max-width: var(--m-page-max);
+  margin: 0 auto;
+  padding: 8px 18px calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+/* 模式切换：图标 + 文字，当前模式整块高亮（纯文字分段控件看不出「现在在哪个模式」） */
+.mode-bar { display: flex; gap: 8px; }
+.mode-btn {
+  flex: 1;
+  height: 52px;
+  border-radius: var(--m-r-lg);
+  background: var(--m-card);
+  box-shadow: var(--m-shadow-1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--m-text-2);
+  transition: all 180ms var(--m-ease);
+}
+.mode-btn svg { width: 20px; height: 20px; flex: none; }
+.mode-btn:active { transform: scale(.96); }
+.mode-btn.is-on {
+  background: var(--m-primary);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: var(--m-shadow-btn);
+}
+.mode-btn[data-mode="flag"].is-on { background: var(--m-danger); box-shadow: 0 6px 16px rgba(245, 69, 59, .32); }
+.mode-btn[data-mode="question"].is-on { background: var(--m-accent); box-shadow: 0 6px 16px rgba(255, 138, 26, .32); }
+.mode-btn[hidden] { display: none; }
+
+/* ---------------- 新手引导 ---------------- */
+.guide {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  pointer-events: none;
+}
+.guide__box {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 340px;
+  padding: 22px 20px 18px;
+  border-radius: 22px;
+  background: var(--m-card);
+  box-shadow: var(--m-shadow-2);
+  animation: resultPop 320ms var(--m-ease-out);
+}
+.guide__box h3 { font-size: 19px; font-weight: 700; text-align: center; }
+.guide__list { list-style: none; margin: 16px 0 12px; display: flex; flex-direction: column; gap: 14px; }
+.guide__list li { display: flex; align-items: flex-start; gap: 12px; font-size: 14px; line-height: 1.5; color: var(--m-text-2); }
+.guide__list b { color: var(--m-text); font-weight: 600; }
+.guide__ic {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+.guide__ic svg { width: 20px; height: 20px; }
+.guide__ic--dig { background: var(--m-primary); }
+.guide__ic--flag { background: var(--m-danger); }
+.guide__ic--chord { background: #1fae5b; }
+.guide__note { font-size: 12px; color: var(--m-text-3); text-align: center; margin-bottom: 14px; }
+
+/* ---------------- 统计面板 ---------------- */
+.m-tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 0 12px;
+  scrollbar-width: none;
+}
+.m-tabs::-webkit-scrollbar { display: none; }
+.m-tab {
+  flex: none;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--m-r-pill);
+  background: var(--m-card-2);
+  color: var(--m-text-2);
+  font-size: 14px;
+  font-weight: 500;
+  transition: all 180ms var(--m-ease);
+}
+.m-tab.is-on { background: var(--m-primary); color: #fff; font-weight: 600; box-shadow: var(--m-shadow-btn); }
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.stat {
+  background: var(--m-card-2);
+  border-radius: var(--m-r-md);
+  padding: 12px 6px;
+  text-align: center;
+}
+.stat b {
+  display: block;
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+.stat span { font-size: 12px; color: var(--m-text-3); }
+.stat.is-primary b { color: var(--m-primary); }
+
+.rank-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 18px 2px 8px;
+}
+.rank-head h3 { font-size: 14px; font-weight: 600; color: var(--m-text-2); }
+
+.rank { display: flex; align-items: center; gap: 12px; padding: 12px 14px; position: relative; }
+.rank + .rank::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 0;
+  height: 1px;
+  background: var(--m-line);
+}
+.rank__no {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: var(--m-card-3);
+  color: var(--m-text-2);
+}
+.rank__no.is-1 { background: linear-gradient(135deg, #ffcf40, #ff9f0a); color: #fff; }
+.rank__no.is-2 { background: linear-gradient(135deg, #c7d2e0, #94a3b8); color: #fff; }
+.rank__no.is-3 { background: linear-gradient(135deg, #f0b08a, #d98a5c); color: #fff; }
+.rank__time { flex: 1; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rank__meta { font-size: 12px; color: var(--m-text-3); display: flex; align-items: center; gap: 6px; }
+
+.m-empty {
+  padding: 28px 0;
+  text-align: center;
+  color: var(--m-text-3);
+  font-size: 13.5px;
+}
+
+.custom-group { margin-bottom: 14px; }
+.custom-group__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 2px 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ---------------- 结算面板 ---------------- */
+.result { text-align: center; padding: 6px 4px 4px; }
+.result__icon {
+  width: 76px;
+  height: 76px;
+  margin: 4px auto 12px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 38px;
+  background: var(--m-card-2);
+  animation: resultPop 420ms var(--m-ease-out);
+}
+.result.is-win .result__icon { background: rgba(31, 174, 91, .14); }
+.result.is-lose .result__icon { background: var(--m-danger-soft); }
+.result h2 { font-size: 24px; font-weight: 700; }
+.result p { margin-top: 4px; color: var(--m-text-3); font-size: 13.5px; }
+.result__time {
+  margin: 16px 0 6px;
+  font-size: 40px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 1px;
+  color: var(--m-primary);
+}
+.result.is-lose .result__time { color: var(--m-text-3); }
+.result__chips { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.result__stats {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+/* ---------------- 彩带 ---------------- */
+.confetti {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 70;
+  overflow: hidden;
+}
+.confetti i {
+  position: absolute;
+  top: -20px;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  opacity: .9;
+  animation: confettiFall linear forwards;
+}
+
+/* ---------------- 主题变量：棋盘 ---------------- */
+:root {
+  --cell-bg: linear-gradient(180deg, #f8faff, #e2e9fb);
+  --cell-border: rgba(52, 130, 255, .22);
+  --cell-shadow: 0 1.5px 2px rgba(16, 24, 40, .12);
+  --cell-open: #e6e9ef;
+  --cell-text: #16181c;
+  --n1: #2f7bf6;
+  --n2: #16994d;
+  --n3: #e8392f;
+  --n4: #7c4de0;
+  --n5: #c2410c;
+  --n6: #0f8f86;
+  --n7: #374151;
+  --n8: #6b7280;
+  --icon-flag: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='5.4' y='2.6' width='2' height='19' rx='1' fill='%235b6068'/%3E%3Cpath d='M7 3.4c0-.7.7-1.1 1.3-.8l10 4.6c.5.2.5 1 0 1.3l-10 4.6c-.6.3-1.3-.1-1.3-.8z' fill='%23f5453b'/%3E%3Crect x='3' y='19.8' width='7' height='2' rx='1' fill='%235b6068'/%3E%3C/svg%3E");
+  --icon-mine: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23202429'%3E%3Ccircle cx='12' cy='12' r='6.4'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1'/%3E%3Crect x='2' y='11' width='20' height='2' rx='1'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1' transform='rotate(45 12 12)'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1' transform='rotate(-45 12 12)'/%3E%3C/g%3E%3Ccircle cx='9.4' cy='9.4' r='1.9' fill='%23ffffff' opacity='.8'/%3E%3C/svg%3E");
+  --icon-mine-white: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23ffffff'%3E%3Ccircle cx='12' cy='12' r='6.4'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1'/%3E%3Crect x='2' y='11' width='20' height='2' rx='1'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1' transform='rotate(45 12 12)'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1' transform='rotate(-45 12 12)'/%3E%3C/g%3E%3C/svg%3E");
+  --icon-wrong: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 6l12 12M18 6L6 18' stroke='%23f5453b' stroke-width='2.8' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");
+}
+
+[data-theme="dark"] {
+  --cell-bg: linear-gradient(180deg, #33373f, #282b32);
+  --cell-border: rgba(255, 255, 255, .07);
+  --cell-shadow: 0 1px 1.5px rgba(0, 0, 0, .4);
+  --cell-open: #16181c;
+  --cell-text: #f1f3f6;
+  --n1: #5aa2ff;
+  --n2: #3ecf7a;
+  --n3: #ff6b61;
+  --n4: #a78bfa;
+  --n5: #fb923c;
+  --n6: #2dd4bf;
+  --n7: #cbd5e1;
+  --n8: #94a3b8;
+  --icon-mine: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23e5e7eb'%3E%3Ccircle cx='12' cy='12' r='6.4'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1'/%3E%3Crect x='2' y='11' width='20' height='2' rx='1'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1' transform='rotate(45 12 12)'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1' transform='rotate(-45 12 12)'/%3E%3C/g%3E%3Ccircle cx='9.4' cy='9.4' r='1.9' fill='%2316181c' opacity='.55'/%3E%3C/svg%3E");
+}
+
+/* ---------------- 动画 ---------------- */
+@keyframes cellOpen {
+  from { transform: scale(.72); opacity: .4; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes flagPop {
+  0% { transform: scale(.5); }
+  60% { transform: scale(1.14); }
+  100% { transform: none; }
+}
+@keyframes boomPop {
+  0% { transform: scale(.6); }
+  45% { transform: scale(1.22); }
+  100% { transform: none; }
+}
+@keyframes winPulse {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+@keyframes boardShake {
+  0%, 100% { transform: translateX(0); }
+  15% { transform: translateX(-7px); }
+  30% { transform: translateX(6px); }
+  45% { transform: translateX(-5px); }
+  60% { transform: translateX(4px); }
+  75% { transform: translateX(-2px); }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes resultPop {
+  from { transform: scale(.5); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes confettiFall {
+  to { transform: translateY(110vh) rotate(720deg); opacity: .2; }
+}
+
+/* 小屏适配 */
+@media (max-width: 380px) {
+  .hud__capsule { height: 42px; font-size: 17px; padding: 0 11px; }
+  .hud__face { width: 46px; height: 46px; font-size: 22px; }
+  .m-topbar__title h1 { font-size: 26px; }
+  .stat b { font-size: 18px; }
+}
+
+/* ---------------- 桌面宽屏适配 ---------------- */
+@media (min-width: 760px) {
+  :root { --m-page-max: 1040px; }
+
+  .m-topbar { padding-top: 22px; padding-bottom: 12px; }
+
+  /* 首页：难度与「自定义 + 玩法」左右并排，一眼看清选了什么 */
+  .home-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .home-col > .m-section { margin-top: 0; }
+  .home-col--side #custom-wrap:not([hidden]) { margin-bottom: 18px; }
+
+  /* 宽屏上不需要通栏大按钮 */
+  .m-bottombar { padding-bottom: 20px; }
+  /* .m-btn 是 inline-flex，auto 外边距会被解析为 0，必须改成块级 flex 才能居中 */
+  .m-bottombar .m-btn { display: flex; max-width: 360px; margin: 0 auto; }
+
+  /* 对局页：顶栏 / HUD / 模式栏跟随棋盘实际宽度居中，避免宽屏上被拉散 */
+  .game-topbar, .hud, .game-bar {
+    width: clamp(360px, var(--board-w, 560px), 100%);
+    max-width: none;
+  }
+  /* 棋盘变大后，HUD 与按钮同步微调；保持与棋盘同宽但不过度拉伸 */
+  .game-topbar__title h2 { font-size: 18px; }
+  .m-textbtn { height: 40px; }
+  .hud { padding-top: 8px; padding-bottom: 12px; }
+  .hud__capsule { height: 56px; max-width: 250px; min-width: 0; padding: 0 16px; }
+  .hud__capsule svg { width: 24px; height: 24px; }
+  .hud__txt b { font-size: 22px; }
+  .hud__txt small { font-size: 12px; }
+  .hud__face { width: 60px; height: 60px; font-size: 29px; }
+  .game-bar { padding-bottom: 16px; }
+  .mode-bar { width: 100%; max-width: 560px; margin: 0 auto; }
+  .mode-btn { height: 56px; font-size: 15.5px; }
+  .mode-btn svg { width: 22px; height: 22px; }
+
+  /* 底部面板改为居中的浮层卡片，避免宽屏上拉成一条横带 */
+  .m-sheet {
+    max-width: 680px;
+    max-height: 82vh;
+    bottom: 24px;
+    border-radius: var(--m-r-xl);
+  }
+}

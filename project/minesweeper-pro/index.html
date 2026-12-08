@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f4f6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>扫雷Pro · FGYL</title>
+  <link rel="stylesheet" href="css/miuix.css">
+  <link rel="stylesheet" href="css/game.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- ======================= 首页 ======================= -->
+  <section class="screen is-active" id="screen-home">
+    <header class="m-topbar">
+      <div class="m-topbar__title">
+        <h1>扫雷</h1>
+      </div>
+      <div class="m-topbar__actions">
+        <button class="m-iconbtn" id="btn-stats" aria-label="统计与排行" title="统计与排行">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>
+        </button>
+        <button class="m-iconbtn" id="btn-settings" aria-label="设置" title="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="m-scroll">
+      <!-- 继续游戏 -->
+      <div class="m-card m-continue" id="continue-card" hidden>
+        <div class="m-continue__top">
+          <div class="m-dot">▶</div>
+          <div class="m-continue__info">
+            <h3>继续上次对局</h3>
+            <p id="continue-desc">—</p>
+          </div>
+        </div>
+        <div class="m-continue__bar"><i id="continue-bar" style="width:0%"></i></div>
+        <div class="m-continue__actions">
+          <button class="m-btn m-btn--ghost m-btn--sm" id="btn-continue-drop">放弃</button>
+          <button class="m-btn m-btn--primary m-btn--sm" id="btn-continue">继续游戏</button>
+        </div>
+      </div>
+
+      <div class="home-cols">
+        <div class="home-col home-col--main">
+          <!-- 难度 -->
+          <h2 class="m-section">选择难度</h2>
+          <div class="m-card" id="difficulty-list"></div>
+        </div>
+
+        <div class="home-col home-col--side">
+          <!-- 自定义（仅在选中「自定义」时展开） -->
+          <div id="custom-wrap" hidden>
+            <h2 class="m-section">自定义棋盘</h2>
+            <div class="m-card" id="custom-card">
+              <div class="m-slider-row">
+                <div class="m-slider-head"><span>行数<small>1 – 24</small></span><b id="val-rows">12</b></div>
+                <input class="m-range" type="range" id="rng-rows" min="1" max="24" step="1" value="12" aria-label="行数">
+              </div>
+              <div class="m-slider-row">
+                <div class="m-slider-head"><span>列数<small>1 – 30</small></span><b id="val-cols">12</b></div>
+                <input class="m-range" type="range" id="rng-cols" min="1" max="30" step="1" value="12" aria-label="列数">
+              </div>
+              <div class="m-slider-row">
+                <div class="m-slider-head"><span>雷数<small id="mines-range-hint">1 – 719</small></span><b id="val-mines">20</b></div>
+                <input class="m-range" type="range" id="rng-mines" min="1" max="719" step="1" value="20" aria-label="雷数">
+                <div class="m-range-hint" id="custom-hint"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 玩法：只放与开局强相关的无猜开关，音效等偏好统一在「设置」里 -->
+          <h2 class="m-section">玩法</h2>
+          <div class="m-card">
+            <button class="m-item m-item--press" role="switch" data-setting="noGuess" aria-checked="false">
+              <div class="m-item__main">
+                <div class="m-item__title">无猜模式<span class="m-chip m-chip--success m-chip--xs">推荐</span></div>
+                <div class="m-item__sub" id="noguess-sub">全程靠推理，不用碰运气</div>
+              </div>
+              <span class="m-switch" aria-checked="false"></span>
+            </button>
+            <button class="m-item m-item--press" role="switch" data-setting="guessMode" aria-checked="false">
+              <div class="m-item__main">
+                <div class="m-item__title">纯猜模式</div>
+                <div class="m-item__sub">优化布局，让必须猜的格子更多</div>
+              </div>
+              <span class="m-switch" aria-checked="false"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="m-bottombar">
+      <button class="m-btn m-btn--primary m-btn--block m-btn--stack" id="btn-start">
+        <span class="m-btn__main">开始游戏</span>
+        <span class="m-btn__sub" id="start-sub">简单 · 10×10 · 15 雷</span>
+      </button>
+    </footer>
+  </section>
+
+  <!-- ======================= 对局页 ======================= -->
+  <section class="screen" id="screen-game">
+    <header class="m-topbar game-topbar">
+      <button class="m-textbtn" id="btn-back" aria-label="返回主页">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+        <span>主页</span>
+      </button>
+      <div class="game-topbar__title">
+        <h2><span id="game-title">简单</span><span class="m-chip" id="game-chip" hidden>无猜</span></h2>
+        <p id="game-sub">9×9 · 10 雷</p>
+      </div>
+      <button class="m-textbtn" id="btn-restart" aria-label="重新开始">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>
+        <span>重开</span>
+      </button>
+    </header>
+
+    <div class="hud">
+      <div class="hud__capsule" id="hud-mines">
+        <svg viewBox="0 0 24 24" style="color:var(--m-danger)"><g fill="currentColor"><circle cx="12" cy="12" r="6.2"/><rect x="11" y="2" width="2" height="20" rx="1"/><rect x="2" y="11" width="20" height="2" rx="1"/><rect x="11" y="2" width="2" height="20" rx="1" transform="rotate(45 12 12)"/><rect x="11" y="2" width="2" height="20" rx="1" transform="rotate(-45 12 12)"/></g></svg>
+        <div class="hud__txt"><b id="mines-left">10</b><small>剩余雷数</small></div>
+      </div>
+      <button class="hud__face" id="btn-face" aria-label="重新开始" title="重新开始">🙂</button>
+      <div class="hud__capsule" id="hud-time">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="color:var(--m-primary)"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+        <div class="hud__txt"><b id="time-text">00:00</b><small>已用时间</small></div>
+      </div>
+    </div>
+
+    <div class="board-area" id="board-area">
+      <div class="board-wrap">
+        <div class="board" id="board"></div>
+      </div>
+      <div class="board-mask" id="board-mask" hidden>
+        <div class="board-mask__box">
+          <span class="m-spinner"></span>
+          <span id="mask-text">正在生成无猜布局…</span>
+        </div>
+      </div>
+    </div>
+
+    <footer class="game-bar">
+      <div class="mode-bar" id="mode-seg">
+        <button class="mode-btn is-on" data-mode="dig">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5l4 4M4 20l1.2-4.6L15.6 5a2.1 2.1 0 0 1 3 3L8.6 18.8z"/></svg>
+          <span>翻开</span>
+        </button>
+        <button class="mode-btn" data-mode="flag">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4h11l-2.6 4L17 12H6"/></svg>
+          <span>插旗</span>
+        </button>
+        <button class="mode-btn" data-mode="question">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9a3 3 0 1 1 4.2 2.8c-.8.4-1.2 1-1.2 2"/><circle cx="12" cy="17.5" r=".6" fill="currentColor"/></svg>
+          <span>问号</span>
+        </button>
+      </div>
+    </footer>
+  </section>
+
+  <!-- ======================= 新手引导 ======================= -->
+  <div class="m-scrim" id="guide-scrim" hidden></div>
+  <div class="guide" id="guide" hidden>
+    <div class="guide__box">
+      <h3>三步上手</h3>
+      <ul class="guide__list">
+        <li>
+          <span class="guide__ic guide__ic--dig"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5l4 4M4 20l1.2-4.6L15.6 5a2.1 2.1 0 0 1 3 3L8.6 18.8z"/></svg></span>
+          <div><b>轻点</b>翻开格子，数字表示周围 8 格里的雷数</div>
+        </li>
+        <li>
+          <span class="guide__ic guide__ic--flag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4h11l-2.6 4L17 12H6"/></svg></span>
+          <div><b>长按或右键</b>插旗，标记你确定是雷的格子</div>
+        </li>
+        <li>
+          <span class="guide__ic guide__ic--chord"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg></span>
+          <div><b>点已翻开的数字</b>，旗数够了会自动打开周围</div>
+        </li>
+      </ul>
+      <p class="guide__note">进度自动保存，可随时返回继续</p>
+      <button class="m-btn m-btn--primary m-btn--block" id="btn-guide-ok">知道了</button>
+    </div>
+  </div>
+
+  <!-- ======================= 统计面板 ======================= -->
+  <div class="m-scrim" id="scrim" hidden></div>
+
+  <div class="m-sheet" id="sheet-stats" hidden>
+    <div class="m-sheet__handle"></div>
+    <div class="m-sheet__head">
+      <h2>统计与排行</h2>
+      <button class="m-iconbtn" data-close aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="m-sheet__body">
+      <div class="m-tabs" id="stats-tabs"></div>
+      <div id="stats-body"></div>
+    </div>
+  </div>
+
+  <!-- ======================= 结算面板 ======================= -->
+  <div class="m-sheet" id="sheet-result" hidden>
+    <div class="m-sheet__handle"></div>
+    <div class="m-sheet__body">
+      <div class="result" id="result-box"></div>
+    </div>
+    <div class="m-sheet__foot">
+      <button class="m-btn m-btn--ghost" id="btn-result-home">主页</button>
+      <button class="m-btn m-btn--ghost" id="btn-result-rank">排行</button>
+      <button class="m-btn m-btn--primary" id="btn-result-again">再来一局</button>
+    </div>
+  </div>
+
+  <!-- ======================= 设置面板 ======================= -->
+  <div class="m-sheet" id="sheet-settings" hidden>
+    <div class="m-sheet__handle"></div>
+    <div class="m-sheet__head">
+      <h2>设置</h2>
+      <button class="m-iconbtn" data-close aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="m-sheet__body">
+      <h3 class="m-section">外观</h3>
+      <div class="m-card" style="padding:12px">
+        <div class="m-seg" id="theme-seg">
+          <button class="m-seg__btn" data-theme="auto">跟随系统</button>
+          <button class="m-seg__btn" data-theme="light">浅色</button>
+          <button class="m-seg__btn" data-theme="dark">深色</button>
+        </div>
+      </div>
+
+      <h3 class="m-section">偏好</h3>
+      <div class="m-card">
+        <button class="m-item m-item--press" role="switch" data-setting="sound" aria-checked="true">
+          <div class="m-item__main"><div class="m-item__title">音效</div></div>
+          <span class="m-switch" aria-checked="true"></span>
+        </button>
+        <button class="m-item m-item--press" role="switch" data-setting="vibrate" aria-checked="true">
+          <div class="m-item__main"><div class="m-item__title">震动反馈</div></div>
+          <span class="m-switch" aria-checked="true"></span>
+        </button>
+        <button class="m-item m-item--press" role="switch" data-setting="marks" aria-checked="true">
+          <div class="m-item__main">
+            <div class="m-item__title">问号标记</div>
+            <div class="m-item__sub">标记不确定的格子</div>
+          </div>
+          <span class="m-switch" aria-checked="true"></span>
+        </button>
+      </div>
+
+      <h3 class="m-section">数据</h3>
+      <div class="m-card">
+        <button class="m-item m-item--press" id="btn-clear-save">
+          <div class="m-item__main"><div class="m-item__title">清除当前存档</div></div>
+        </button>
+        <button class="m-item m-item--press" id="btn-clear-stats">
+          <div class="m-item__main"><div class="m-item__title">清空全部统计与排行</div></div>
+        </button>
+        <button class="m-item m-item--press" id="btn-clear-all">
+          <div class="m-item__main"><div class="m-item__title" style="color:var(--m-danger)">重置全部数据</div></div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= 确认对话框 ======================= -->
+  <div class="m-dialog" id="dialog" hidden>
+    <div class="m-dialog__box">
+      <h3 id="dialog-title">提示</h3>
+      <p id="dialog-text"></p>
+      <div class="m-dialog__actions">
+        <button class="m-btn m-btn--ghost m-btn--sm" id="dialog-cancel">取消</button>
+        <button class="m-btn m-btn--primary m-btn--sm" id="dialog-ok">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="m-toasts" id="toasts"></div>
+</div>
+
+<script src="js/solver.js"></script>
+<script src="js/storage.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/game.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

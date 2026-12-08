@@ -1,0 +1,205 @@
+/*
+ * 本地持久化（localStorage）
+ * ------------------------------------------------------------
+ * ms.settings  设置
+ * ms.save      进行中的对局存档（单槽位）
+ * ms.stats     按难度分桶的统计与排行榜
+ */
+(function (root) {
+  'use strict';
+
+  var KEY_SETTINGS = 'ms.settings';
+  var KEY_SAVE = 'ms.save';
+  var KEY_STATS = 'ms.stats';
+  var KEY_GUIDE = 'ms.guide';
+  var RECORD_LIMIT = 10;
+
+  var DEFAULT_SETTINGS = {
+    sound: true,
+    vibrate: true,
+    noGuess: false,
+    guessMode: false,     // 纯猜模式：优化布局让必须猜的格子更多
+    marks: true,          // 是否启用「问号」标记
+    theme: 'auto',        // auto | light | dark
+    difficulty: 'easy',
+    custom: { rows: 12, cols: 12, mines: 20 }
+  };
+
+  function read(key, fallback) {
+    try {
+      var raw = root.localStorage.getItem(key);
+      if (!raw) return fallback;
+      var val = JSON.parse(raw);
+      return val == null ? fallback : val;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function write(key, value) {
+    try {
+      root.localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function remove(key) {
+    try { root.localStorage.removeItem(key); } catch (e) { /* ignore */ }
+  }
+
+  /* ---------------- 设置 ---------------- */
+  function loadSettings() {
+    var s = read(KEY_SETTINGS, null);
+    var out = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+    if (s && typeof s === 'object') {
+      Object.keys(DEFAULT_SETTINGS).forEach(function (k) {
+        if (typeof s[k] === typeof DEFAULT_SETTINGS[k]) out[k] = s[k];
+      });
+      if (s.custom && typeof s.custom === 'object') {
+        out.custom = {
+          rows: clampInt(s.custom.rows, 1, 24, 12),
+          cols: clampInt(s.custom.cols, 1, 30, 12),
+          mines: clampInt(s.custom.mines, 1, 719, 20)
+        };
+      }
+    }
+    return out;
+  }
+
+  function saveSettings(s) { return write(KEY_SETTINGS, s); }
+
+  function clampInt(v, min, max, dflt) {
+    var n = parseInt(v, 10);
+    if (isNaN(n)) return dflt;
+    return Math.min(max, Math.max(min, n));
+  }
+
+  /* ---------------- 存档 ---------------- */
+  function loadSave() {
+    var s = read(KEY_SAVE, null);
+    if (!s || typeof s !== 'object') return null;
+    if (s.v !== 1) return null;
+    if (!(s.rows > 0 && s.cols > 0 && s.mines > 0)) return null;
+    var N = s.rows * s.cols;
+    if (typeof s.cells !== 'string' || s.cells.length !== N) return null;
+    if (s.generated && (typeof s.mine !== 'string' || s.mine.length !== N)) return null;
+    if (s.status !== 'playing' && s.status !== 'ready') return null;
+    return s;
+  }
+
+  function setSave(obj) { return write(KEY_SAVE, obj); }
+  function clearSave() { remove(KEY_SAVE); }
+
+  /* ---------------- 统计 ---------------- */
+  function emptyBucket() {
+    return {
+      played: 0,
+      wins: 0,
+      losses: 0,
+      streak: 0,        // >0 连胜中；<0 连败中
+      maxWin: 0,
+      maxLoss: 0,
+      best: null,       // 最佳用时（毫秒）
+      records: []       // [{t, at, ng}] 按用时升序
+    };
+  }
+
+  function loadStats() {
+    var s = read(KEY_STATS, null);
+    return (s && typeof s === 'object') ? s : {};
+  }
+
+  function saveStats(s) { return write(KEY_STATS, s); }
+
+  function getBucket(key) {
+    var all = loadStats();
+    var b = all[key];
+    if (!b || typeof b !== 'object') return emptyBucket();
+    var out = emptyBucket();
+    ['played', 'wins', 'losses', 'streak', 'maxWin', 'maxLoss'].forEach(function (k) {
+      var n = parseInt(b[k], 10);
+      out[k] = isNaN(n) ? 0 : n;
+    });
+    out.best = (typeof b.best === 'number' && b.best > 0) ? b.best : null;
+    out.records = Array.isArray(b.records) ? b.records.filter(function (r) {
+      return r && typeof r.t === 'number' && r.t > 0;
+    }).slice(0, RECORD_LIMIT) : [];
+    return out;
+  }
+
+  function getAllBuckets() {
+    var all = loadStats();
+    var out = {};
+    Object.keys(all).forEach(function (k) { out[k] = getBucket(k); });
+    return out;
+  }
+
+  /** 记录一局结果，返回 {bucket, isBest, rank} */
+  function recordResult(o) {
+    var all = loadStats();
+    var b = getBucket(o.key);
+    b.played++;
+    var isBest = false;
+    var rank = -1;
+    if (o.win) {
+      b.wins++;
+      b.streak = b.streak > 0 ? b.streak + 1 : 1;
+      if (b.streak > b.maxWin) b.maxWin = b.streak;
+      if (b.best == null || o.timeMs < b.best) { b.best = o.timeMs; isBest = true; }
+      var rec = { t: o.timeMs, at: o.at || Date.now(), ng: !!o.noGuess, gm: !!o.guessMode };
+      b.records.push(rec);
+      b.records.sort(function (x, y) { return x.t - y.t || x.at - y.at; });
+      if (b.records.length > RECORD_LIMIT) b.records.length = RECORD_LIMIT;
+      rank = b.records.indexOf(rec) + 1;
+    } else {
+      b.losses++;
+      b.streak = b.streak < 0 ? b.streak - 1 : -1;
+      if (-b.streak > b.maxLoss) b.maxLoss = -b.streak;
+    }
+    all[o.key] = b;
+    saveStats(all);
+    return { bucket: b, isBest: isBest, rank: rank };
+  }
+
+  function clearStats(key) {
+    var all = loadStats();
+    if (key) { delete all[key]; } else { all = {}; }
+    saveStats(all);
+  }
+
+  function clearAll() {
+    remove(KEY_SETTINGS);
+    remove(KEY_SAVE);
+    remove(KEY_STATS);
+    remove(KEY_GUIDE);
+  }
+
+  /* ---------------- 新手引导 ---------------- */
+  function guideSeen() {
+    try { return root.localStorage.getItem(KEY_GUIDE) === '1'; } catch (e) { return true; }
+  }
+  function markGuideSeen() {
+    try { root.localStorage.setItem(KEY_GUIDE, '1'); } catch (e) { /* ignore */ }
+  }
+
+  root.MSStore = {
+    RECORD_LIMIT: RECORD_LIMIT,
+    DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    clampInt: clampInt,
+    loadSettings: loadSettings,
+    saveSettings: saveSettings,
+    loadSave: loadSave,
+    setSave: setSave,
+    clearSave: clearSave,
+    loadStats: loadStats,
+    getBucket: getBucket,
+    getAllBuckets: getAllBuckets,
+    recordResult: recordResult,
+    clearStats: clearStats,
+    clearAll: clearAll,
+    guideSeen: guideSeen,
+    markGuideSeen: markGuideSeen
+  };
+})(typeof self !== 'undefined' ? self : this);
