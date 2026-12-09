@@ -21,8 +21,22 @@
 .d-easy { background: linear-gradient(135deg, #4c96ff, #3482ff); }
 .d-normal { background: linear-gradient(135deg, #ffb020, #ff8a1a); }
 .d-hard { background: linear-gradient(135deg, #ff7a45, #f5453b); }
+.d-expert { background: linear-gradient(135deg, #8b5cf6, #5b21b6); }
 .d-hell { background: linear-gradient(135deg, #8b5cf6, #5b21b6); }
 .d-custom { background: linear-gradient(135deg, #64748b, #475569); }
+
+/* 速战速决倒计时选项 */
+.m-speed-opts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 14px;
+  font-size: 13px;
+  color: var(--m-text-2);
+}
+.m-speed-opts .m-seg { flex: 1; }
+.m-speed-opts .m-seg__btn { height: 32px; font-size: 12.5px; }
+.m-speed-opts .m-seg__btn:disabled { opacity: .65; cursor: default; }
 
 /* 难度列表：选中项整行高亮，一眼看出「现在选的是哪个」
    圆角必须与外层 .m-card 一致，否则首/末项的描边会被 overflow:hidden
@@ -35,6 +49,41 @@
 /* 选中项自带圆角后，分隔线会伸进圆角缺口，直接隐藏更干净 */
 #difficulty-list .m-item.is-selected::before { display: none; }
 #difficulty-list .m-item.is-selected .m-item__title { color: var(--m-primary); }
+
+/* 首页玩法说明：和首次进入的引导同源，补齐复雷模式 */
+.play-guide { padding: 6px 14px; }
+.play-guide__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--m-text-2);
+}
+.play-guide__row + .play-guide__row { border-top: 1px solid var(--m-line); }
+.play-guide__row b { color: var(--m-text); font-weight: 600; }
+.play-guide__ic {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--m-primary);
+  background: var(--m-primary-soft);
+}
+.play-guide__row--multi .play-guide__ic {
+  color: #fff;
+  background: linear-gradient(135deg, var(--m-danger), #ff8a1a);
+}
+.play-guide__row--multi { color: var(--m-text); }
+.play-guide__row--flag .play-guide__ic { color: var(--n12); background: var(--m-primary-soft); }
+.play-guide__row--danger .play-guide__ic { color: #fff; background: var(--m-danger); }
+.play-guide__row--speed .play-guide__ic { color: var(--m-primary); background: var(--m-primary-soft); }
+.play-guide__row--hell .play-guide__ic { color: #fff; background: linear-gradient(135deg, #8b5cf6, #5b21b6); }
 
 /* 开始按钮：主标题 + 当前配置副标题 */
 .m-btn--stack {
@@ -133,6 +182,40 @@
 .hud__txt small { font-size: 11px; color: var(--m-text-2); font-weight: 400; }
 .hud__capsule.is-negative .hud__txt b { color: var(--m-danger); }
 
+/* 复雷模式：左上角改为单雷 / 双雷 / 三雷三档剩余数 */
+.hud__mix {
+  flex: 1;
+  max-width: 250px;
+  min-width: 0;
+  gap: 0;
+  padding: 0 8px;
+  justify-content: space-around;
+}
+.hud__mix-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+}
+.hud__mix-item + .hud__mix-item { border-left: 1px solid var(--m-line); }
+.hud__mix-item b {
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.hud__mix-item small { font-size: 10.5px; color: var(--m-text-2); }
+/* 三档颜色与旗右下角标记数一一对应 */
+.hud__mix-item:nth-child(1) b { color: var(--n3); }
+.hud__mix-item:nth-child(2) b { color: var(--n12); }
+.hud__mix-item:nth-child(3) b { color: var(--n9); }
+
+/* 速战速决：最后 5 秒高亮警示 */
+.hud__capsule.is-urgent { box-shadow: 0 0 0 2px var(--m-danger), var(--m-shadow-1); }
+.hud__capsule.is-urgent .hud__txt b { color: var(--m-danger); animation: urgentBlink 700ms ease-in-out infinite; }
+@keyframes urgentBlink { 50% { opacity: .45; } }
+
 .hud__face {
   width: 52px;
   height: 52px;
@@ -180,6 +263,15 @@
 }
 .board.is-shake { animation: boardShake 420ms var(--m-ease); }
 
+/* 地狱模式：红紫点缀，数字与文字配色保持不变 */
+.app.is-hell .game-topbar h2 { color: var(--m-danger); }
+.app.is-hell .hud__capsule { box-shadow: 0 0 0 1px rgba(139, 92, 246, .4), var(--m-shadow-1); }
+.app.is-hell .hud__face { background: linear-gradient(135deg, #f5453b, #8b5cf6); }
+.app.is-hell .board {
+  box-shadow: 0 0 0 2px rgba(139, 92, 246, .35), var(--m-shadow-1);
+}
+.app.is-hell .mode-btn.is-on { background: linear-gradient(135deg, #f5453b, #8b5cf6); color: #fff; }
+
 /* ---------------- 单元格 ---------------- */
 .cell {
   width: var(--cell);
@@ -191,7 +283,7 @@
   font-size: calc(var(--cell) * .58);
   line-height: 1;
   background: var(--cell-bg);
-  box-shadow: var(--cell-shadow);
+  box-shadow: var(--cell-shadow), inset 0 1px 0 var(--cell-hi);
   border: 1px solid var(--cell-border);
   color: var(--cell-text);
   transition: transform 120ms var(--m-ease), background 140ms, border-color 140ms;
@@ -203,9 +295,17 @@
 .cell.is-open {
   background: var(--cell-open);
   border-color: transparent;
-  box-shadow: none;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .06);
   animation: cellOpen 180ms var(--m-ease);
 }
+/* 复雷模式：雷格翻开后直接显示格内雷数，与雷数徽标区分 */
+.cell.is-multi-mine {
+  color: #fff;
+  font-size: calc(var(--cell) * .5);
+  font-variant-numeric: tabular-nums;
+}
+.cell.is-multi-mine::after { display: none; }
+.cell.is-bignum { font-size: calc(var(--cell) * .43); font-variant-numeric: tabular-nums; }
 .cell.n1 { color: var(--n1); }
 .cell.n2 { color: var(--n2); }
 .cell.n3 { color: var(--n3); }
@@ -214,6 +314,12 @@
 .cell.n6 { color: var(--n6); }
 .cell.n7 { color: var(--n7); }
 .cell.n8 { color: var(--n8); }
+/* 复雷模式：8 以上的大数字使用独立配色，避免与经典 1–8 混淆 */
+.cell.n9, .cell.n10, .cell.n11 { color: var(--n9); }
+.cell.n12, .cell.n13, .cell.n14 { color: var(--n12); }
+.cell.n15, .cell.n16, .cell.n17 { color: var(--n15); }
+.cell.n18, .cell.n19, .cell.n20 { color: var(--n18); }
+.cell.n21, .cell.n22, .cell.n23, .cell.n24 { color: var(--n21); }
 
 .cell.is-flag::after,
 .cell.is-mine::after,
@@ -226,6 +332,28 @@
 .cell.is-flag::after { background-image: var(--icon-flag); }
 .cell.is-mine::after { background-image: var(--icon-mine); }
 .cell.is-wrong::after { background-image: var(--icon-wrong); }
+
+/* 三色旗：样式区分颜色，右下角数字 = 标记的雷数，配色与 HUD 三档一致 */
+.cell.is-flag-1::after { background-image: var(--icon-flag1); }
+.cell.is-flag-2::after { background-image: var(--icon-flag2); }
+.cell.is-flag-3::after { background-image: var(--icon-flag3); }
+.cell.is-flag[data-flag]::after { width: 54%; height: 54%; transform: translate(-14%, -14%); }
+.cell.is-flag::before {
+  content: attr(data-flag);
+  position: absolute;
+  right: calc(var(--cell) * .12);
+  bottom: calc(var(--cell) * .26);
+  z-index: 2;
+  font-size: calc(var(--cell) * .40);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px var(--m-card), 0 0 3px var(--m-card);
+}
+.cell.is-flag-1::before { color: var(--n3); }
+.cell.is-flag-2::before { color: var(--n12); }
+.cell.is-flag-3::before { color: var(--n9); }
+.cell.is-wrong::before { color: var(--m-danger); }
 
 .cell.is-flag { animation: flagPop 200ms var(--m-ease); }
 .cell.is-q { color: var(--m-accent); font-size: calc(var(--cell) * .62); }
@@ -347,6 +475,9 @@
 .guide__ic--dig { background: var(--m-primary); }
 .guide__ic--flag { background: var(--m-danger); }
 .guide__ic--chord { background: #1fae5b; }
+.guide__ic--multi { background: linear-gradient(135deg, #8b5cf6, #f5453b); font-size: 12px; font-weight: 700; }
+.guide__ic--danger { background: var(--m-danger); color: #fff; font-size: 11px; font-weight: 700; }
+.guide__ic--speed { background: var(--m-primary-soft); color: var(--m-primary); font-size: 11px; font-weight: 700; }
 .guide__note { font-size: 12px; color: var(--m-text-3); text-align: center; margin-bottom: 14px; }
 
 /* ---------------- 统计面板 ---------------- */
@@ -502,6 +633,7 @@
   --cell-bg: linear-gradient(180deg, #f8faff, #e2e9fb);
   --cell-border: rgba(52, 130, 255, .22);
   --cell-shadow: 0 1.5px 2px rgba(16, 24, 40, .12);
+  --cell-hi: rgba(255, 255, 255, .82);
   --cell-open: #e6e9ef;
   --cell-text: #16181c;
   --n1: #2f7bf6;
@@ -512,7 +644,15 @@
   --n6: #0f8f86;
   --n7: #374151;
   --n8: #6b7280;
+  --n9: #b45309;
+  --n12: #be185d;
+  --n15: #0e7490;
+  --n18: #4d7c0f;
+  --n21: #b91c1c;
   --icon-flag: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='5.4' y='2.6' width='2' height='19' rx='1' fill='%235b6068'/%3E%3Cpath d='M7 3.4c0-.7.7-1.1 1.3-.8l10 4.6c.5.2.5 1 0 1.3l-10 4.6c-.6.3-1.3-.1-1.3-.8z' fill='%23f5453b'/%3E%3Crect x='3' y='19.8' width='7' height='2' rx='1' fill='%235b6068'/%3E%3C/svg%3E");
+  --icon-flag1: var(--icon-flag);
+  --icon-flag2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='5.4' y='2.6' width='2' height='19' rx='1' fill='%235b6068'/%3E%3Cpath d='M7 3.4c0-.7.7-1.1 1.3-.8l10 4.6c.5.2.5 1 0 1.3l-10 4.6c-.6.3-1.3-.1-1.3-.8z' fill='%23d946a6'/%3E%3Crect x='8.4' y='4.9' width='7.6' height='1.4' rx='.7' fill='%23fff' opacity='.9'/%3E%3Crect x='8.4' y='7.6' width='5' height='1.4' rx='.7' fill='%23fff' opacity='.9'/%3E%3Crect x='3' y='19.8' width='7' height='2' rx='1' fill='%235b6068'/%3E%3C/svg%3E");
+  --icon-flag3: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='5.4' y='2.6' width='2' height='19' rx='1' fill='%235b6068'/%3E%3Cpath d='M7 3.4c0-.7.7-1.1 1.3-.8l10 4.6c.5.2.5 1 0 1.3l-10 4.6c-.6.3-1.3-.1-1.3-.8z' fill='%23f59e0b'/%3E%3Crect x='8.3' y='4.6' width='8' height='1.2' rx='.6' fill='%23fff' opacity='.9'/%3E%3Crect x='8.3' y='6.8' width='8' height='1.2' rx='.6' fill='%23fff' opacity='.9'/%3E%3Crect x='8.3' y='9' width='8' height='1.2' rx='.6' fill='%23fff' opacity='.9'/%3E%3Crect x='3' y='19.8' width='7' height='2' rx='1' fill='%235b6068'/%3E%3C/svg%3E");
   --icon-mine: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23202429'%3E%3Ccircle cx='12' cy='12' r='6.4'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1'/%3E%3Crect x='2' y='11' width='20' height='2' rx='1'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1' transform='rotate(45 12 12)'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1' transform='rotate(-45 12 12)'/%3E%3C/g%3E%3Ccircle cx='9.4' cy='9.4' r='1.9' fill='%23ffffff' opacity='.8'/%3E%3C/svg%3E");
   --icon-mine-white: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23ffffff'%3E%3Ccircle cx='12' cy='12' r='6.4'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1'/%3E%3Crect x='2' y='11' width='20' height='2' rx='1'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1' transform='rotate(45 12 12)'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1' transform='rotate(-45 12 12)'/%3E%3C/g%3E%3C/svg%3E");
   --icon-wrong: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 6l12 12M18 6L6 18' stroke='%23f5453b' stroke-width='2.8' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");
@@ -522,6 +662,7 @@
   --cell-bg: linear-gradient(180deg, #33373f, #282b32);
   --cell-border: rgba(255, 255, 255, .07);
   --cell-shadow: 0 1px 1.5px rgba(0, 0, 0, .4);
+  --cell-hi: rgba(255, 255, 255, .10);
   --cell-open: #16181c;
   --cell-text: #f1f3f6;
   --n1: #5aa2ff;
@@ -532,6 +673,11 @@
   --n6: #2dd4bf;
   --n7: #cbd5e1;
   --n8: #94a3b8;
+  --n9: #fbbf24;
+  --n12: #f472b6;
+  --n15: #22d3ee;
+  --n18: #a3e635;
+  --n21: #f87171;
   --icon-mine: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23e5e7eb'%3E%3Ccircle cx='12' cy='12' r='6.4'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1'/%3E%3Crect x='2' y='11' width='20' height='2' rx='1'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1' transform='rotate(45 12 12)'/%3E%3Crect x='11' y='2' width='2' height='20' rx='1' transform='rotate(-45 12 12)'/%3E%3C/g%3E%3Ccircle cx='9.4' cy='9.4' r='1.9' fill='%2316181c' opacity='.55'/%3E%3C/svg%3E");
 }
 
@@ -627,4 +773,26 @@
     bottom: 24px;
     border-radius: var(--m-r-xl);
   }
+}
+
+/* ---------------- V1.1.0 视觉打磨 ---------------- */
+/* 细节只增强层次，不改变文字颜色与字号，保证可读性 */
+.board {
+  box-shadow: var(--m-shadow-1), inset 0 1px 0 var(--m-line);
+}
+.hud__capsule,
+.hud__face {
+  border: 1px solid var(--m-line);
+}
+.mode-btn.is-on {
+  background: linear-gradient(135deg, var(--m-primary), var(--m-primary-press));
+}
+#difficulty-list .m-item.is-selected .m-dot {
+  box-shadow: 0 0 0 3px var(--m-primary-soft), 0 4px 12px rgba(16, 24, 40, .16);
+}
+.m-item__desc {
+  color: var(--m-text-2);
+}
+.m-item__meta .sep {
+  padding: 0 2px;
 }

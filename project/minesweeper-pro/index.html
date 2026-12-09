@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#f3f4f6">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <title>扫雷Pro · FGYL</title>
+  <title>扫雷Pro · MinesweeperPro</title>
   <link rel="stylesheet" href="css/miuix.css">
   <link rel="stylesheet" href="css/game.css">
 </head>
@@ -16,7 +16,7 @@
   <section class="screen is-active" id="screen-home">
     <header class="m-topbar">
       <div class="m-topbar__title">
-        <h1>扫雷</h1>
+        <h1>扫雷Pro</h1>
       </div>
       <div class="m-topbar__actions">
         <button class="m-iconbtn" id="btn-stats" aria-label="统计与排行" title="统计与排行">
@@ -65,11 +65,27 @@
                 <div class="m-slider-head"><span>列数<small>1 – 30</small></span><b id="val-cols">12</b></div>
                 <input class="m-range" type="range" id="rng-cols" min="1" max="30" step="1" value="12" aria-label="列数">
               </div>
-              <div class="m-slider-row">
-                <div class="m-slider-head"><span>雷数<small id="mines-range-hint">1 – 719</small></span><b id="val-mines">20</b></div>
-                <input class="m-range" type="range" id="rng-mines" min="1" max="719" step="1" value="20" aria-label="雷数">
-                <div class="m-range-hint" id="custom-hint"></div>
+              <div id="classic-mines">
+                <div class="m-slider-row">
+                  <div class="m-slider-head"><span>雷数<small id="mines-range-hint">1 – 719</small></span><b id="val-mines">20</b></div>
+                  <input class="m-range" type="range" id="rng-mines" min="1" max="719" step="1" value="20" aria-label="雷数">
+                </div>
               </div>
+              <div id="multi-mines" hidden>
+                <div class="m-slider-row">
+                  <div class="m-slider-head"><span>单雷<small>一格 1 颗</small></span><b id="val-mines1">10</b></div>
+                  <input class="m-range" type="range" id="rng-mines1" min="0" max="719" step="1" value="10" aria-label="单雷格数量">
+                </div>
+                <div class="m-slider-row">
+                  <div class="m-slider-head"><span>双雷<small>一格 2 颗</small></span><b id="val-mines2">5</b></div>
+                  <input class="m-range" type="range" id="rng-mines2" min="0" max="360" step="1" value="5" aria-label="双雷格数量">
+                </div>
+                <div class="m-slider-row">
+                  <div class="m-slider-head"><span>三雷<small>一格 3 颗</small></span><b id="val-mines3">0</b></div>
+                  <input class="m-range" type="range" id="rng-mines3" min="0" max="240" step="1" value="0" aria-label="三雷格数量">
+                </div>
+              </div>
+              <div class="m-range-hint" id="custom-hint"></div>
             </div>
           </div>
 
@@ -86,10 +102,59 @@
             <button class="m-item m-item--press" role="switch" data-setting="guessMode" aria-checked="false">
               <div class="m-item__main">
                 <div class="m-item__title">纯猜模式</div>
-                <div class="m-item__sub">优化布局，让必须猜的格子更多</div>
+                <div class="m-item__sub" id="guessmode-sub">优化布局，让必须猜的格子更多</div>
               </div>
               <span class="m-switch" aria-checked="false"></span>
             </button>
+            <button class="m-item m-item--press" role="switch" data-setting="multiMine" aria-checked="false">
+              <div class="m-item__main">
+                <div class="m-item__title">复雷模式</div>
+                <div class="m-item__sub" id="multimine-sub">一格可藏 1～3 颗雷</div>
+              </div>
+              <span class="m-switch" aria-checked="false"></span>
+            </button>
+            <button class="m-item m-item--press" role="switch" data-setting="zeroTolerance" aria-checked="false">
+              <div class="m-item__main">
+                <div class="m-item__title">插旗 0 容错</div>
+                <div class="m-item__sub" id="zerotolerance-sub">旗子插错，所有雷立即爆炸</div>
+              </div>
+              <span class="m-switch" aria-checked="false"></span>
+            </button>
+            <button class="m-item m-item--press" role="switch" data-setting="speedMode" aria-checked="false">
+              <div class="m-item__main">
+                <div class="m-item__title">速战速决</div>
+                <div class="m-item__sub" id="speedmode-sub">开局倒计时，翻开安全格重置</div>
+              </div>
+              <span class="m-switch" aria-checked="false"></span>
+            </button>
+            <div class="m-speed-opts" id="speed-opts" hidden>
+              <span>倒计时</span>
+              <div class="m-seg" id="speed-seg">
+                <button class="m-seg__btn" data-speed="10">10 秒</button>
+                <button class="m-seg__btn is-on" data-speed="20">20 秒</button>
+                <button class="m-seg__btn" data-speed="30">30 秒</button>
+              </div>
+            </div>
+            <button class="m-item m-item--press" role="switch" data-setting="hellMode" aria-checked="false">
+              <div class="m-item__main">
+                <div class="m-item__title">地狱模式<span class="m-chip m-chip--danger m-chip--xs">强制</span></div>
+                <div class="m-item__sub" id="hellmode-sub">三色旗 · 零容错 · 20 秒速战，任意棋盘可用</div>
+              </div>
+              <span class="m-switch" aria-checked="false"></span>
+            </button>
+          </div>
+
+          <!-- 玩法说明：所有规则一次说清，不重复废话 -->
+          <h2 class="m-section">玩法说明</h2>
+          <div class="m-card play-guide">
+            <div class="play-guide__row"><span class="play-guide__ic">1</span><div><b>轻点</b>翻开，数字 = 周围 8 格雷数之和（8 以上换色）</div></div>
+            <div class="play-guide__row"><span class="play-guide__ic">2</span><div><b>长按或右键</b>插旗；「问号」独立标记</div></div>
+            <div class="play-guide__row"><span class="play-guide__ic">3</span><div><b>点已翻开的数字</b>，旗数达标自动展开周围</div></div>
+            <div class="play-guide__row play-guide__row--multi"><span class="play-guide__ic">雷</span><div><b>复雷</b>：一格可藏 1～3 雷，HUD 分列三档剩余</div></div>
+            <div class="play-guide__row play-guide__row--flag"><span class="play-guide__ic">旗</span><div><b>三色旗</b>：右键循环 1 / 2 / 3 颗，右下数字 = 标记雷数</div></div>
+            <div class="play-guide__row play-guide__row--danger"><span class="play-guide__ic">零</span><div><b>插旗 0 容错</b>：旗错即全雷爆炸判负</div></div>
+            <div class="play-guide__row play-guide__row--speed"><span class="play-guide__ic">秒</span><div><b>速战速决</b>：翻安全格重置倒计时，归零全雷爆炸</div></div>
+            <div class="play-guide__row play-guide__row--hell"><span class="play-guide__ic">狱</span><div><b>地狱模式</b>：强制三色旗 + 零容错 + 20 秒速战</div></div>
           </div>
         </div>
       </div>
@@ -111,7 +176,7 @@
         <span>主页</span>
       </button>
       <div class="game-topbar__title">
-        <h2><span id="game-title">简单</span><span class="m-chip" id="game-chip" hidden>无猜</span></h2>
+        <h2><span id="game-title">简单</span><span class="m-chip" id="game-chip" hidden>无猜</span><span class="m-chip m-chip--danger m-chip--xs" id="game-extra" hidden></span></h2>
         <p id="game-sub">9×9 · 10 雷</p>
       </div>
       <button class="m-textbtn" id="btn-restart" aria-label="重新开始">
@@ -125,10 +190,15 @@
         <svg viewBox="0 0 24 24" style="color:var(--m-danger)"><g fill="currentColor"><circle cx="12" cy="12" r="6.2"/><rect x="11" y="2" width="2" height="20" rx="1"/><rect x="2" y="11" width="20" height="2" rx="1"/><rect x="11" y="2" width="2" height="20" rx="1" transform="rotate(45 12 12)"/><rect x="11" y="2" width="2" height="20" rx="1" transform="rotate(-45 12 12)"/></g></svg>
         <div class="hud__txt"><b id="mines-left">10</b><small>剩余雷数</small></div>
       </div>
+      <div class="hud__capsule hud__mix" id="hud-mix" hidden>
+        <div class="hud__mix-item"><b id="mix-single">0</b><small>单雷</small></div>
+        <div class="hud__mix-item"><b id="mix-double">0</b><small>双雷</small></div>
+        <div class="hud__mix-item"><b id="mix-triple">0</b><small>三雷</small></div>
+      </div>
       <button class="hud__face" id="btn-face" aria-label="重新开始" title="重新开始">🙂</button>
       <div class="hud__capsule" id="hud-time">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="color:var(--m-primary)"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
-        <div class="hud__txt"><b id="time-text">00:00</b><small>已用时间</small></div>
+        <div class="hud__txt"><b id="time-text">00:00</b><small id="time-label">已用时间</small></div>
       </div>
     </div>
 
@@ -170,15 +240,35 @@
       <ul class="guide__list">
         <li>
           <span class="guide__ic guide__ic--dig"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5l4 4M4 20l1.2-4.6L15.6 5a2.1 2.1 0 0 1 3 3L8.6 18.8z"/></svg></span>
-          <div><b>轻点</b>翻开格子，数字表示周围 8 格里的雷数</div>
+          <div id="guide-num-desc"><b>轻点</b>翻开，数字 = 周围 8 格雷数之和</div>
         </li>
         <li>
           <span class="guide__ic guide__ic--flag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4h11l-2.6 4L17 12H6"/></svg></span>
-          <div><b>长按或右键</b>插旗，标记你确定是雷的格子</div>
+          <div><b>长按或右键</b>插旗；「问号」独立标记</div>
         </li>
         <li>
           <span class="guide__ic guide__ic--chord"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg></span>
-          <div><b>点已翻开的数字</b>，旗数够了会自动打开周围</div>
+          <div id="guide-chord-desc"><b>点已翻开的数字</b>，旗数达标自动展开周围</div>
+        </li>
+        <li id="guide-multi-item" hidden>
+          <span class="guide__ic guide__ic--multi">雷</span>
+          <div><b>复雷</b>：一格 1～3 雷，数字为八格雷数之和，HUD 分列三档剩余</div>
+        </li>
+        <li id="guide-flag-item" hidden>
+          <span class="guide__ic guide__ic--flag">旗</span>
+          <div><b>三色旗</b>：右键循环 1 / 2 / 3 颗，右下数字 = 标记雷数</div>
+        </li>
+        <li id="guide-zero-item" hidden>
+          <span class="guide__ic guide__ic--danger">零</span>
+          <div><b>插旗 0 容错</b>：旗错即全雷爆炸判负</div>
+        </li>
+        <li id="guide-speed-item" hidden>
+          <span class="guide__ic guide__ic--speed">秒</span>
+          <div id="guide-speed-desc"><b>速战速决</b>：倒计时内翻开安全格重置，归零全雷爆炸</div>
+        </li>
+        <li id="guide-hell-item" hidden>
+          <span class="guide__ic guide__ic--multi">狱</span>
+          <div><b>地狱模式</b>：强制三色旗 + 零容错 + 20 秒速战</div>
         </li>
       </ul>
       <p class="guide__note">进度自动保存，可随时返回继续</p>
@@ -220,7 +310,7 @@
   <div class="m-sheet" id="sheet-settings" hidden>
     <div class="m-sheet__handle"></div>
     <div class="m-sheet__head">
-      <h2>设置</h2>
+      <h2>设置 <small class="m-sheet__en">MinesweeperPro</small></h2>
       <button class="m-iconbtn" data-close aria-label="关闭">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
@@ -252,6 +342,12 @@
           </div>
           <span class="m-switch" aria-checked="true"></span>
         </button>
+      </div>
+
+      <div class="m-about">
+        <b>扫雷Pro</b>
+        <span>MinesweeperPro</span>
+        <span class="m-about__ver">版本 V1.1.0</span>
       </div>
 
       <h3 class="m-section">数据</h3>

@@ -19,10 +19,15 @@
     vibrate: true,
     noGuess: false,
     guessMode: false,     // 纯猜模式：优化布局让必须猜的格子更多
+    multiMine: false,     // 复雷模式：一格最多 3 雷，数字为八格雷数之和
+    zeroTolerance: false, // 插旗 0 容错：插错旗立即全雷爆炸
+    speedMode: false,     // 速战速决：开局倒计时，翻开安全格重置
+    speedSeconds: 20,     // 倒计时长度：10 / 20 / 30
+    hellMode: false,      // 地狱模式：强制三色旗 + 零容错 + 20 秒速战
     marks: true,          // 是否启用「问号」标记
     theme: 'auto',        // auto | light | dark
     difficulty: 'easy',
-    custom: { rows: 12, cols: 12, mines: 20 }
+    custom: { rows: 12, cols: 12, mines: 20, single: 10, double: 5, triple: 0 }
   };
 
   function read(key, fallback) {
@@ -57,11 +62,17 @@
       Object.keys(DEFAULT_SETTINGS).forEach(function (k) {
         if (typeof s[k] === typeof DEFAULT_SETTINGS[k]) out[k] = s[k];
       });
+      if ([10, 20, 30].indexOf(out.speedSeconds) < 0) out.speedSeconds = 20;
       if (s.custom && typeof s.custom === 'object') {
+        var cm = clampInt(s.custom.mines, 1, 719, 20);
+        var t = Math.floor(cm / 12), d = Math.floor((cm - 3 * t) / 4), sg = cm - 3 * t - 2 * d;
         out.custom = {
           rows: clampInt(s.custom.rows, 1, 24, 12),
           cols: clampInt(s.custom.cols, 1, 30, 12),
-          mines: clampInt(s.custom.mines, 1, 719, 20)
+          mines: cm,
+          single: clampInt(s.custom.single, 0, 719, sg),
+          double: clampInt(s.custom.double, 0, 719, d),
+          triple: clampInt(s.custom.triple, 0, 719, t)
         };
       }
     }
@@ -80,7 +91,7 @@
   function loadSave() {
     var s = read(KEY_SAVE, null);
     if (!s || typeof s !== 'object') return null;
-    if (s.v !== 1) return null;
+    if (s.v !== 1 && s.v !== 2 && s.v !== 3) return null;
     if (!(s.rows > 0 && s.cols > 0 && s.mines > 0)) return null;
     var N = s.rows * s.cols;
     if (typeof s.cells !== 'string' || s.cells.length !== N) return null;
@@ -148,7 +159,11 @@
       b.streak = b.streak > 0 ? b.streak + 1 : 1;
       if (b.streak > b.maxWin) b.maxWin = b.streak;
       if (b.best == null || o.timeMs < b.best) { b.best = o.timeMs; isBest = true; }
-      var rec = { t: o.timeMs, at: o.at || Date.now(), ng: !!o.noGuess, gm: !!o.guessMode };
+      var rec = {
+        t: o.timeMs, at: o.at || Date.now(),
+        ng: !!o.noGuess, gm: !!o.guessMode, mm: !!o.multiMine,
+        zt: !!o.zeroTolerance, sp: !!o.speedMode, hm: !!o.hellMode
+      };
       b.records.push(rec);
       b.records.sort(function (x, y) { return x.t - y.t || x.at - y.at; });
       if (b.records.length > RECORD_LIMIT) b.records.length = RECORD_LIMIT;

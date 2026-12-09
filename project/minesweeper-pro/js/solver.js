@@ -756,7 +756,24 @@
    * 成功率高得多 —— 目标区域过窄会让搜索卡在局部最优。
    * @returns 是否至少改动了一颗雷
    */
-  function mutate(ctx, mine, zoneMask, rng, k) {
+  /** 交换两颗雷的位置后，只重算受影响格子的邻接雷数，避免每次变异全盘重算 */
+  function updateAdjAfterSwap(mine, adj, nb, from, to) {
+    if (!adj || !nb) return;
+    var touched = [from, to];
+    var a = nb[from];
+    for (var i = 0; i < a.length; i++) touched.push(a[i]);
+    var b = nb[to];
+    for (var j = 0; j < b.length; j++) touched.push(b[j]);
+    for (var t = 0; t < touched.length; t++) {
+      var c = touched[t];
+      var list = nb[c];
+      var n = 0;
+      for (var k = 0; k < list.length; k++) if (mine[list[k]]) n++;
+      adj[c] = n;
+    }
+  }
+
+  function mutate(ctx, mine, zoneMask, rng, k, adj, nb) {
     const N = ctx.N;
     const state = ctx.state;
     const inFront = ctx.inFront;
@@ -785,12 +802,14 @@
         const from = inM[a]; inM[a] = inM[--nInM];
         const to = outS[b]; outS[b] = outS[--nOutS];
         mine[from] = 0; mine[to] = 1;
+        updateAdjAfterSwap(mine, adj, nb, from, to);
       } else {
         const a = Math.floor(rng() * nInS);
         const b = Math.floor(rng() * nOutM);
         const to = inS[a]; inS[a] = inS[--nInS];
         const from = outM[b]; outM[b] = outM[--nOutM];
         mine[to] = 1; mine[from] = 0;
+        updateAdjAfterSwap(mine, adj, nb, from, to);
       }
       moved++;
     }
@@ -805,6 +824,7 @@
       const to = pj < nInS ? inS[pj] : outS[pj - nInS];
       if (from === to) return false;
       mine[from] = 0; mine[to] = 1;
+      updateAdjAfterSwap(mine, adj, nb, from, to);
       return true;
     }
     return true;
@@ -878,8 +898,7 @@
 
       for (let step = 0; step < repairs; step++) {
         const k = stagnant >= 14 ? 3 : (stagnant >= 5 ? 2 : 1);
-        if (!mutate(ctx, mine, zoneMask, rng, k)) break;
-        adj = computeAdj(mine, nb);
+        if (!mutate(ctx, mine, zoneMask, rng, k, adj, nb)) break;
         res = solveCtx(ctx, mine, adj, nb, start, mines, nodeCap);
         if (res.solved) return { ok: true, mine: mine, done: true };
         if (res.invalid) {
@@ -949,7 +968,7 @@
     const budgetMs = opts.budgetMs || 1400;
     const nodeCap = opts.nodeCap || 60000;
     const maxAttempts = opts.maxAttempts || 200;
-    const steps = opts.steps || 24;
+    const steps = opts.steps || 40;
     const ringRate = opts.ringRate != null ? opts.ringRate : 0.5;
     const onProgress = opts.onProgress || null;
     const N = rows * cols;
@@ -964,7 +983,13 @@
 
     function attempt() {
       attempts++;
-      let cur = rng() < ringRate
+      // 每隔几轮从全局最优解附近重启，避免重复探索低质量区域
+      let cur = null;
+      if (bestMine && attempts % 5 === 0 && rng() < 0.75) {
+        cur = bestMine.slice();
+        mutate(ctx, cur, zoneMask, rng, 2 + Math.floor(rng() * 2));
+      }
+      if (!cur) cur = rng() < ringRate
         ? placeRingSeed(rows, cols, mines, start, zoneSet, rng)
         : placeRandom(N, mines, zoneSet, rng);
       if (!cur) cur = placeRandom(N, mines, zoneSet, rng);
@@ -973,34 +998,42 @@
       let res = solveCtx(ctx, cur, adj, nb, start, mines, nodeCap);
       if (res.invalid) return;
       let score = res.unknown;
+      let attemptBest = score;
+      let bestCur = cur.slice();
       let stagnant = 0;
 
       for (let s = 0; s < steps; s++) {
         const cand = cur.slice();
+        const cadj = adj.slice();
         const k = stagnant >= 10 ? 3 : (stagnant >= 4 ? 2 : 1);
-        if (!mutate(ctx, cand, zoneMask, rng, k)) break;
-        const cadj = computeAdj(cand, nb);
+        if (!mutate(ctx, cand, zoneMask, rng, k, cadj, nb)) break;
         const cres = solveCtx(ctx, cand, cadj, nb, start, mines, nodeCap);
         if (cres.invalid) {
           // 恢复 ctx.state，供下一次 mutate 使用
-          adj = computeAdj(cur, nb);
           solveCtx(ctx, cur, adj, nb, start, mines, nodeCap);
           stagnant++;
           continue;
         }
-        if (cres.unknown >= score) {
+        // 退火：前期允许小幅变差，后期只接受改进，兼顾跳出局部最优与稳定收敛
+        const cool = 1 - s / steps;
+        const tolerance = Math.ceil(3 * cool);
+        const improved = cres.unknown > score;
+        const accept = improved ||
+          (cres.unknown >= score - tolerance && rng() < 0.32 * cool);
+        if (accept) {
           cur = cand;
+          adj = cadj;
           score = cres.unknown;
-          stagnant = 0;
+          stagnant = improved ? 0 : stagnant + 1;
+          if (score > attemptBest) { attemptBest = score; bestCur = cand.slice(); }
         } else {
-          adj = computeAdj(cur, nb);
           solveCtx(ctx, cur, adj, nb, start, mines, nodeCap);
           stagnant++;
         }
       }
-      if (score > bestScore) {
-        bestScore = score;
-        bestMine = cur.slice();
+      if (attemptBest > bestScore) {
+        bestScore = attemptBest;
+        bestMine = bestCur.slice();
       }
     }
 
@@ -1038,6 +1071,219 @@
     };
   }
 
+  /* ============================================================
+   * 复雷模式（一格最多 3 雷）
+   * ============================================================ */
+
+  /** 把总雷数拆成单雷 / 双雷 / 三雷三种雷格数量，保持 1s+2d+3t = total */
+  function splitMineMix(total) {
+    var t = Math.max(0, Math.floor(total / 12));
+    var d = Math.max(0, Math.floor((total - 3 * t) / 4));
+    var s = Math.max(0, total - 3 * t - 2 * d);
+    return { single: s, double: d, triple: t };
+  }
+
+  /** 复雷局的可用雷格数（与雷的总颗数不同） */
+  function mixCells(mix) {
+    return (mix.single || 0) + (mix.double || 0) + (mix.triple || 0);
+  }
+
+  function mixUnits(mix) {
+    return (mix.single || 0) + 2 * (mix.double || 0) + 3 * (mix.triple || 0);
+  }
+
+  /** 首击 0 值连锁展开规模（只读模拟，不改动对局状态） */
+  function floodSize(adj, start) {
+    const N = adj.length;
+    const seen = new Uint8Array(N);
+    let count = 0;
+    const stack = [start];
+    seen[start] = 1;
+    while (stack.length) {
+      const cur = stack.pop();
+      count++;
+      if (adj[cur] !== 0) continue;
+      const list = nbOfFlood[cur];
+      for (let k = 0; k < list.length; k++) {
+        const n = list[k];
+        if (seen[n] || adj[n] !== 0) continue;
+        seen[n] = 1;
+        stack.push(n);
+      }
+    }
+    return count;
+  }
+  var nbOfFlood = null;
+
+  /**
+   * 可玩性评分：
+   * - 首击展开控制在棋盘的一小部分（太小没手感，太大一遍通关）
+   * - 保留足够的前沿数字格，且让 9 以上的「大数字」出现在可见区域
+   * - 惩罚三雷扎堆与过高的雷格密度，保证局中有可推理空间
+   */
+  function playabilityScore(mine, adj, start, N) {
+    const R = floodSize(adj, start);
+    const ratio = R / N;
+    let sc = 0;
+    if (ratio < 0.05) sc -= (0.05 - ratio) * 260;
+    else if (ratio > 0.30) sc -= (ratio - 0.30) * 220;
+    else sc += 14;
+
+    let frontier = 0, high = 0, seenVal = new Uint8Array(25), distinct = 0;
+    for (let i = 0; i < N; i++) {
+      const v = adj[i];
+      if (!seenVal[v]) { seenVal[v] = 1; distinct++; }
+      if (v > 0) {
+        frontier++;
+        if (v >= 9) high++;
+      }
+    }
+    sc += Math.min(frontier, 48) * 0.32;
+    sc += Math.min(high, 18) * 1.8;
+    sc += distinct * 0.7;
+
+    // 三雷相邻会形成几乎无从下手的死角，轻度惩罚即可，不做硬性禁止
+    let triples = 0;
+    for (let i = 0; i < N; i++) {
+      if (mine[i] !== 3) continue;
+      const list = neighborsOfCache[i];
+      for (let k = 0; k < list.length; k++) if (mine[list[k]] === 3) triples++;
+    }
+    sc -= triples * 0.9;
+    sc -= Math.max(0, mixCellsCount / N - 0.30) * 90;
+    return sc;
+  }
+  var neighborsOfCache = null;
+  var mixCellsCount = 0;
+
+  /** 交换两格的雷层数（含 0），总雷数与三档数量均保持不变 */
+  function swapMineValues(mine, adj, nb, a, b) {
+    if (a === b || mine[a] === mine[b]) return false;
+    var va = mine[a];
+    mine[a] = mine[b];
+    mine[b] = va;
+    updateAdjAfterSwap(mine, adj, nb, a, b);
+    return true;
+  }
+
+  /**
+   * 生成复雷布局：按三档雷格数量随机撒点，再以可玩性为能量做局部搜索。
+   * 变异只交换两格取值，因此总雷数与三档分布始终精确不变。
+   */
+  async function generateMultiMine(opts) {
+    const rows = opts.rows, cols = opts.cols, start = opts.start;
+    const total = opts.mines;
+    const mix = opts.mix || splitMineMix(total);
+    const rng = opts.rng || Math.random;
+    const budgetMs = opts.budgetMs || 1100;
+    const maxAttempts = opts.maxAttempts || 120;
+    const steps = opts.steps || 32;
+    const onProgress = opts.onProgress || null;
+    const N = rows * cols;
+    const nb = opts.nb || neighborsOf(rows, cols);
+    nbOfFlood = nb;
+    neighborsOfCache = nb;
+    mixCellsCount = mixCells(mix);
+    const zoneSet = buildZone(rows, cols, start, mixCellsCount, nb);
+    const pool = [];
+    for (let i = 0; i < N; i++) if (!zoneSet.has(i)) pool.push(i);
+    if (pool.length < mixCellsCount) {
+      return { ok: false, mine: null, score: -Infinity, reason: 'too-many-mines', attempts: 0, ms: 0 };
+    }
+
+    const t0 = Date.now();
+    let attempts = 0, bestScore = -Infinity, bestMine = null, bestFlood = 0;
+
+    function seed() {
+      const mine = new Uint8Array(N);
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+      }
+      let k = 0;
+      for (let t = 0; t < mix.triple; t++) mine[pool[k++]] = 3;
+      for (let d = 0; d < mix.double; d++) mine[pool[k++]] = 2;
+      for (let s = 0; s < mix.single; s++) mine[pool[k++]] = 1;
+      return mine;
+    }
+
+    /** 变异选点：偏向把多层雷格挪到一起，让 8 以上的大数字自然出现 */
+    function pickPair(cur) {
+      if (rng() < 0.4) {
+        const heavy = [];
+        for (let i = 0; i < pool.length; i++) if (cur[pool[i]] >= 2) heavy.push(pool[i]);
+        if (heavy.length) {
+          const a = heavy[Math.floor(rng() * heavy.length)];
+          const list = nb[a];
+          const near = [];
+          for (let k = 0; k < list.length; k++) {
+            const n = list[k];
+            if (!zoneSet.has(n) && cur[n] < cur[a]) near.push(n);
+          }
+          if (near.length) return [a, near[Math.floor(rng() * near.length)]];
+        }
+      }
+      return [pool[Math.floor(rng() * pool.length)], pool[Math.floor(rng() * pool.length)]];
+    }
+
+    function attempt() {
+      attempts++;
+      let cur;
+      if (bestMine && attempts % 6 === 0 && rng() < 0.7) {
+        cur = bestMine.slice();
+        const a = pool[Math.floor(rng() * pool.length)];
+        const b = pool[Math.floor(rng() * pool.length)];
+        swapMineValues(cur, computeAdj(cur, nb), nb, a, b);
+      } else {
+        cur = seed();
+      }
+      let adj = computeAdj(cur, nb);
+      let sc = playabilityScore(cur, adj, start, N);
+      let localBest = sc, localMine = cur.slice();
+
+      for (let s = 0; s < steps; s++) {
+        const cand = cur.slice();
+        const cadj = adj.slice();
+        const pair = pickPair(cur);
+        if (!swapMineValues(cand, cadj, nb, pair[0], pair[1])) continue;
+        const cs = playabilityScore(cand, cadj, start, N);
+        const cool = 1 - s / steps;
+        const accept = cs > sc || (cs >= sc - Math.ceil(2 * cool) && rng() < 0.26 * cool);
+        if (accept) {
+          cur = cand; adj = cadj; sc = cs;
+          if (cs > localBest) { localBest = cs; localMine = cand.slice(); }
+        }
+      }
+      if (localBest > bestScore) {
+        bestScore = localBest;
+        bestMine = localMine;
+        bestFlood = floodSize(computeAdj(bestMine, nb), start);
+      }
+    }
+
+    const slice = Date.now();
+    while (attempts < maxAttempts) {
+      attempt();
+      if (Date.now() - slice > 35) {
+        if (Date.now() - t0 > budgetMs) break;
+        if (onProgress) {
+          try { onProgress({ attempts: attempts, ms: Date.now() - t0 }); } catch (e) { /* ignore */ }
+        }
+        await new Promise(function (resolve) { setTimeout(resolve, 0); });
+      }
+    }
+    if (!bestMine) bestMine = seed();
+    return {
+      ok: true,
+      mine: bestMine,
+      mix: mix,
+      score: bestScore,
+      firstFlood: bestFlood,
+      attempts: attempts,
+      ms: Date.now() - t0
+    };
+  }
+
   /** 校验：给定布局从 start 出发是否无猜可解（供存档/调试使用） */
   function verify(rows, cols, mine, start, totalMines) {
     return solve({ rows: rows, cols: cols, mine: mine, adj: computeAdj(mine, neighborsOf(rows, cols)), start: start, totalMines: totalMines });
@@ -1054,6 +1300,10 @@
     noGuessFeasible: noGuessFeasible,
     generateNoGuess: generateNoGuess,
     generateGuessHeavy: generateGuessHeavy,
+    splitMineMix: splitMineMix,
+    mixCells: mixCells,
+    mixUnits: mixUnits,
+    generateMultiMine: generateMultiMine,
     verify: verify
   };
 });

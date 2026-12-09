@@ -13,12 +13,23 @@
   var MAX_COLS = 30;
   var MAX_MINES = 719;
 
+  /* 难度图标：纯图形，不依赖文字，缩小到小尺寸也能一眼分辨 */
+  var ICON = {
+    grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><path d="M17 13.5v7M13.5 17h7"/></svg>',
+    flag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4.5h11l-2.6 4L17 12.5H6"/></svg>',
+    mine: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="5.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>',
+    flame: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22c4.4 0 7-2.8 7-6.6 0-2.7-1.6-5-3.7-7.4-.5 2-1.5 3.2-2.7 3.8C12.9 8.4 11.6 5 14 2c-5 1-8.9 5.4-8.9 10.8C5.1 17.4 7.7 22 12 22Z"/><path d="M12 22c1.9 0 3.2-1.3 3.2-3.1 0-1.6-1.1-2.7-2.3-3.9-.6 1.2-1.5 1.9-2.4 2.3-.3-.9-.2-2 .3-3.1-1.9 1.2-3 3.2-3 5 0 1.7 1.4 2.8 4.2 2.8Z"/></svg>',
+    sprout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21v-8"/><path d="M12 13C7 13 4 10 4 5c5 0 8 3 8 8Z"/><path d="M12 15c0-4 3-7 8-7 0 5-3 8-8 8Z"/></svg>',
+    crown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5l4.2 3.4L12 5l4.8 5.9L21 7.5l-1.6 11H4.6L3 7.5Z"/><path d="M6 21h12"/></svg>',
+    sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.4" fill="currentColor" stroke="none"/><circle cx="16" cy="17" r="2.4" fill="currentColor" stroke="none"/></svg>'
+  };
+
   var PRESETS = [
-    { key: 'wheelchair', name: '轮椅', rows: 8, cols: 8, mines: 8, glyph: '轮', cls: 'd-wheelchair', desc: '小棋盘少雷，适合热身' },
-    { key: 'easy', name: '简单', rows: 10, cols: 10, mines: 15, glyph: '简', cls: 'd-easy', desc: '轻松上手，推理为主' },
-    { key: 'normal', name: '一般', rows: 16, cols: 16, mines: 40, glyph: '般', cls: 'd-normal', desc: '标准难度，需要一点耐心' },
-    { key: 'hard', name: '困难', rows: 16, cols: 30, mines: 99, glyph: '难', cls: 'd-hard', desc: '宽棋盘多雷，考验全局观' },
-    { key: 'hell', name: '地狱', rows: 24, cols: 30, mines: 180, glyph: '狱', cls: 'd-hell', desc: '最大棋盘，建议配合无猜模式' }
+    { key: 'wheelchair', name: '入门', rows: 8, cols: 8, mines: 8, icon: ICON.sprout, cls: 'd-wheelchair', desc: '8×8 少雷，先熟悉规则' },
+    { key: 'easy', name: '低级', rows: 10, cols: 10, mines: 15, icon: ICON.flag, cls: 'd-easy', desc: '10×10，推理为主' },
+    { key: 'normal', name: '中级', rows: 16, cols: 16, mines: 40, icon: ICON.mine, cls: 'd-normal', desc: '16×16，标准强度' },
+    { key: 'hard', name: '高级', rows: 16, cols: 30, mines: 99, icon: ICON.flame, cls: 'd-hard', desc: '16×30，考验全局观' },
+    { key: 'hell', name: '专家', rows: 24, cols: 30, mines: 180, icon: ICON.crown, cls: 'd-expert', desc: '24×30 最大棋盘' }
   ];
 
   var CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -56,6 +67,30 @@
   function presetByKey(k) {
     for (var i = 0; i < PRESETS.length; i++) if (PRESETS[i].key === k) return PRESETS[i];
     return null;
+  }
+  function mixText(m) {
+    return '单' + m.single + ' 双' + m.double + ' 三' + m.triple;
+  }
+  /** 把三档雷格数量约束到棋盘容量与 719 颗上限内 */
+  function normalizeMix(mix, N) {
+    var s = Math.max(0, parseInt(mix.single, 10) || 0);
+    var d = Math.max(0, parseInt(mix.double, 10) || 0);
+    var t = Math.max(0, parseInt(mix.triple, 10) || 0);
+    var cap = Math.min(MAX_MINES, N - 1);
+    while (s + 2 * d + 3 * t > cap) {
+      if (t > 0) { t--; d++; }
+      else if (d > 0) { d--; s++; }
+      else if (s > 0) s--;
+      else break;
+    }
+    while (s + d + t > N - 1) {
+      if (s > 0) s--;
+      else if (d > 0) d--;
+      else if (t > 0) t--;
+      else break;
+    }
+    if (s + d + t === 0 && cap >= 1) s = 1;
+    return { single: s, double: d, triple: t };
   }
 
   /* ---------------- 主题 ---------------- */
@@ -161,15 +196,25 @@
   function currentConfig() {
     if (settings.difficulty === 'custom') {
       var c = settings.custom;
-      var mines = Math.max(1, Math.min(c.mines, c.rows * c.cols - 1));
+      var N = c.rows * c.cols;
+      var mines = Math.max(1, Math.min(c.mines, N - 1));
+      // 经典模式以「雷数」为准；复雷模式才以三档雷格数量为准
+      var mix = settings.multiMine ? normalizeMix(c, N) : Solver.splitMineMix(mines);
+      var units = settings.multiMine ? Solver.mixUnits(mix) : mines;
       return {
-        key: 'custom:' + c.rows + 'x' + c.cols + ':' + mines,
-        label: '自定义', rows: c.rows, cols: c.cols, mines: mines,
-        glyph: '自', cls: 'd-custom'
+        key: 'custom:' + c.rows + 'x' + c.cols + ':' + units,
+        label: '自定义', rows: c.rows, cols: c.cols, mines: units,
+        mix: mix, mineCells: settings.multiMine ? Solver.mixCells(mix) : mines,
+        icon: ICON.sliders, cls: 'd-custom'
       };
     }
     var p = presetByKey(settings.difficulty) || PRESETS[1];
-    return { key: p.key, label: p.name, rows: p.rows, cols: p.cols, mines: p.mines, glyph: p.glyph, cls: p.cls };
+    var pm = Solver.splitMineMix(p.mines);
+    return {
+      key: p.key, label: p.name, rows: p.rows, cols: p.cols, mines: p.mines,
+      mix: pm, mineCells: settings.multiMine ? Solver.mixCells(pm) : p.mines,
+      icon: p.icon, cls: p.cls
+    };
   }
 
   /* ---------------- 首页渲染 ---------------- */
@@ -178,22 +223,26 @@
     var html = '';
     PRESETS.forEach(function (p) {
       var b = Store.getBucket(p.key);
-      var meta = p.rows + '×' + p.cols + '<i class="sep">·</i>' + p.mines + ' 雷';
+      var pm = Solver.splitMineMix(p.mines);
+      var meta = p.rows + '×' + p.cols + '<i class="sep">·</i>' +
+        (settings.multiMine ? mixText(pm) : p.mines + ' 雷');
       if (b.best) meta += '<i class="sep">·</i>最佳 ' + fmtTime(b.best);
       html += '<button class="m-item m-item--press' + (settings.difficulty === p.key ? ' is-selected' : '') + '" data-key="' + p.key + '">' +
-        '<span class="m-dot ' + p.cls + '">' + p.glyph + '</span>' +
+        '<span class="m-dot ' + p.cls + '">' + p.icon + '</span>' +
         '<span class="m-item__main"><span class="m-item__title">' + p.name + '</span>' +
         '<span class="m-item__desc">' + p.desc + '</span>' +
         '<span class="m-item__meta">' + meta + '</span></span>' +
         '<span class="m-check">' + CHECK_SVG + '</span></button>';
     });
     var c = settings.custom;
-    var cm = Math.max(1, Math.min(c.mines, c.rows * c.cols - 1));
+    var cmix = normalizeMix(c, c.rows * c.cols);
+    var cm = settings.multiMine ? Solver.mixUnits(cmix) : Math.max(1, Math.min(c.mines, c.rows * c.cols - 1));
     var cb = Store.getBucket('custom:' + c.rows + 'x' + c.cols + ':' + cm);
-    var cmeta = c.rows + '×' + c.cols + '<i class="sep">·</i>' + cm + ' 雷';
+    var cmeta = c.rows + '×' + c.cols + '<i class="sep">·</i>' +
+      (settings.multiMine ? mixText(cmix) : cm + ' 雷');
     if (cb.best) cmeta += '<i class="sep">·</i>最佳 ' + fmtTime(cb.best);
     html += '<button class="m-item m-item--press' + (settings.difficulty === 'custom' ? ' is-selected' : '') + '" data-key="custom">' +
-      '<span class="m-dot d-custom">自</span>' +
+      '<span class="m-dot d-custom">' + ICON.sliders + '</span>' +
       '<span class="m-item__main"><span class="m-item__title">自定义</span>' +
       '<span class="m-item__desc">自己设定棋盘大小和雷数</span>' +
       '<span class="m-item__meta">' + cmeta + '</span></span>' +
@@ -207,9 +256,16 @@
   /** 底部开始按钮带上当前配置摘要，避免「点了不知道开的是哪个」 */
   function syncStartButton() {
     var cfg = currentConfig();
-    var sub = cfg.label + ' · ' + cfg.rows + '×' + cfg.cols + ' · ' + cfg.mines + ' 雷';
-    if (settings.noGuess && Solver.noGuessFeasible(cfg.rows, cfg.cols, cfg.mines)) sub += ' · 无猜';
+    var sub = cfg.label + ' · ' + cfg.rows + '×' + cfg.cols + ' · ' +
+      (settings.multiMine ? mixText(cfg.mix) : cfg.mines + ' 雷');
+    if (settings.hellMode) sub += ' · 地狱';
+    else if (settings.multiMine) sub += ' · 复雷';
+    else if (settings.noGuess && Solver.noGuessFeasible(cfg.rows, cfg.cols, cfg.mines)) sub += ' · 无猜';
     else if (settings.guessMode) sub += ' · 纯猜';
+    if (settings.zeroTolerance || settings.hellMode) sub += ' · 零容错';
+    if (settings.speedMode || settings.hellMode) {
+      sub += ' · ' + (settings.hellMode ? 20 : settings.speedSeconds) + ' 秒';
+    }
     $('start-sub').textContent = sub;
   }
 
@@ -224,54 +280,117 @@
     var rowsEl = $('rng-rows'), colsEl = $('rng-cols'), minesEl = $('rng-mines');
     rowsEl.value = c.rows;
     colsEl.value = c.cols;
-    var maxMines = Math.max(1, Math.min(MAX_MINES, c.rows * c.cols - 1));
+    var N = c.rows * c.cols;
+    var maxMines = Math.max(1, Math.min(MAX_MINES, N - 1));
     if (c.mines > maxMines) c.mines = maxMines;
     if (c.mines < 1) c.mines = 1;
     minesEl.max = maxMines;
     minesEl.value = c.mines;
+
+    var mix = settings.multiMine ? normalizeMix(c, N) : Solver.splitMineMix(c.mines);
+    c.single = mix.single; c.double = mix.double; c.triple = mix.triple;
+    if (settings.multiMine) c.mines = Solver.mixUnits(mix);
+    var m1 = $('rng-mines1'), m2 = $('rng-mines2'), m3 = $('rng-mines3');
+    m1.max = Math.min(MAX_MINES, N - 1);
+    m2.max = Math.min(Math.floor(MAX_MINES / 2), N - 1);
+    m3.max = Math.min(Math.floor(MAX_MINES / 3), N - 1);
+    m1.value = mix.single; m2.value = mix.double; m3.value = mix.triple;
+    $('val-mines1').textContent = mix.single;
+    $('val-mines2').textContent = mix.double;
+    $('val-mines3').textContent = mix.triple;
 
     $('val-rows').textContent = c.rows;
     $('val-cols').textContent = c.cols;
     $('val-mines').textContent = c.mines;
     $('mines-range-hint').textContent = '1 – ' + maxMines;
 
-    var N = c.rows * c.cols;
-    var density = (c.mines / N * 100).toFixed(1);
-    var feasible = Solver.noGuessFeasible(c.rows, c.cols, c.mines);
-    $('custom-hint').textContent = '共 ' + N + ' 格 · 雷占比 ' + density + '%' +
-      (feasible ? '' : ' · 密度过高，无法启用无猜模式');
+    var units = Solver.mixUnits(mix);
+    if (settings.multiMine) {
+      $('custom-hint').textContent = '共 ' + N + ' 格 · 雷格 ' + Solver.mixCells(mix) +
+        ' 个 · 雷数合计 ' + units + '/' + MAX_MINES + ' · ' + mixText(mix);
+    } else {
+      var density = (c.mines / N * 100).toFixed(1);
+      var feasible = Solver.noGuessFeasible(c.rows, c.cols, c.mines);
+      $('custom-hint').textContent = '共 ' + N + ' 格 · 雷占比 ' + density + '%' +
+        (feasible ? '' : ' · 密度过高，无法启用无猜模式');
+    }
 
     updateRangeFill(rowsEl);
     updateRangeFill(colsEl);
     updateRangeFill(minesEl);
+    updateRangeFill(m1); updateRangeFill(m2); updateRangeFill(m3);
     syncNoGuessUI();
   }
 
+  // 布局玩法互斥：四种玩法同一时刻至多开启一种。
+  // 当前玩法自身可关闭；其余冲突玩法统一标记「不支持」并禁用，不允许点击切换。
+  var LAYOUT_MODES = [
+    { key: 'noGuess',   sub: 'noguess-sub',   normal: '全程靠推理，不用碰运气',       label: '无猜' },
+    { key: 'guessMode', sub: 'guessmode-sub', normal: '优化布局，让必须猜的格子更多', label: '纯猜' },
+    { key: 'multiMine', sub: 'multimine-sub', normal: '一格可藏 1～3 颗雷',           label: '复雷' },
+    { key: 'hellMode',  sub: 'hellmode-sub',  normal: '三色旗 · 零容错 · 20 秒速战，任意棋盘可用', label: '地狱' }
+  ];
+
   function syncNoGuessUI() {
     var cfg = currentConfig();
-    var ok = Solver.noGuessFeasible(cfg.rows, cfg.cols, cfg.mines);
-    if (!ok && settings.noGuess) {
-      settings.noGuess = false;
-      Store.saveSettings(settings);
+    var noGuessOK = Solver.noGuessFeasible(cfg.rows, cfg.cols, cfg.mines);
+    var changed = false;
+    var active = '';
+
+    // 兼容旧存档：若出现多个布局玩法同时开启，仅保留第一个
+    for (var a = 0; a < LAYOUT_MODES.length; a++) {
+      var kk = LAYOUT_MODES[a].key;
+      if (settings[kk]) {
+        if (active) { settings[kk] = false; changed = true; }
+        else active = kk;
+      }
     }
-    if (settings.noGuess && settings.guessMode) {
-      settings.guessMode = false;
-      Store.saveSettings(settings);
+    // 雷密度过高时自动关闭无猜
+    if (settings.noGuess && !noGuessOK) { settings.noGuess = false; changed = true; active = ''; }
+    if (changed) Store.saveSettings(settings);
+
+    for (var i = 0; i < LAYOUT_MODES.length; i++) {
+      var m = LAYOUT_MODES[i];
+      var enabled = !active || active === m.key;
+      var reason = '';
+      if (active && active !== m.key) reason = '当前模式不支持' + m.label;
+      else if (m.key === 'noGuess' && !noGuessOK) { enabled = false; reason = '雷密度超过 36%，无法保证无猜'; }
+      var els = document.querySelectorAll('[data-setting="' + m.key + '"]');
+      for (var j = 0; j < els.length; j++) els[j].setAttribute('aria-disabled', enabled ? 'false' : 'true');
+      var sub = $(m.sub);
+      if (sub) sub.textContent = reason || m.normal;
     }
-    var sw = document.querySelectorAll('[data-setting="noGuess"]');
-    for (var i = 0; i < sw.length; i++) sw[i].setAttribute('aria-disabled', ok ? 'false' : 'true');
-    $('noguess-sub').textContent = ok
-      ? '全程靠推理，不用碰运气'
-      : '雷密度超过 36%，无法保证无猜';
+
+    // 地狱模式强制开启复雷 / 零容错 / 速战：显示为开启且禁用，副标题说明来源
+    for (var f = 0; f < HELL_FORCED.length; f++) {
+      var rule = HELL_FORCED[f];
+      var forced = !!settings.hellMode;
+      var ruleEls = document.querySelectorAll('[data-setting="' + rule.key + '"]');
+      for (var r = 0; r < ruleEls.length; r++) {
+        ruleEls[r].setAttribute('aria-disabled', forced ? 'true' : 'false');
+      }
+      var rsub = $(rule.sub);
+      if (rsub) rsub.textContent = forced ? '地狱模式强制开启' : rule.normal;
+    }
+
     syncSwitches();
     syncStartButton();
   }
+
+  // 地狱模式强制开启的规则开关（显示为开启，且不可关闭）
+  var HELL_FORCED = [
+    { key: 'multiMine',     sub: 'multimine-sub',     normal: '一格可藏 1～3 颗雷' },
+    { key: 'zeroTolerance', sub: 'zerotolerance-sub', normal: '旗子插错，所有雷立即爆炸' },
+    { key: 'speedMode',     sub: 'speedmode-sub',     normal: '开局倒计时，翻开安全格重置' }
+  ];
 
   function syncSwitches() {
     var els = document.querySelectorAll('[data-setting]');
     for (var i = 0; i < els.length; i++) {
       var k = els[i].dataset.setting;
       var v = !!settings[k];
+      // 地狱模式强制：复雷 / 零容错 / 速战始终显示为开启
+      if (settings.hellMode && (k === 'multiMine' || k === 'zeroTolerance' || k === 'speedMode')) v = true;
       els[i].setAttribute('aria-checked', v ? 'true' : 'false');
       var sw = els[i].querySelector('.m-switch');
       if (sw) sw.setAttribute('aria-checked', v ? 'true' : 'false');
@@ -286,7 +405,8 @@
     var g = Game.fromSave(s);
     card.hidden = false;
     $('continue-desc').textContent = (s.label || '自定义') + ' · ' + s.rows + '×' + s.cols + ' · ' + s.mines + ' 雷 · 用时 ' + fmtTime(s.elapsed || 0) +
-      (s.guessMode ? ' · 纯猜' : (s.noGuess ? ' · 无猜' : ''));
+      (s.hellMode ? ' · 地狱' : (s.multiMine ? ' · 复雷' : (s.guessMode ? ' · 纯猜' : (s.noGuess ? ' · 无猜' : '')))) +
+      (s.zeroTolerance ? ' · 零容错' : '') + (s.speedMode ? ' · 速战' : '');
     $('continue-bar').style.width = Math.round(g.progress() * 100) + '%';
   }
 
@@ -303,16 +423,19 @@
 
   function bindGame(g) {
     g.on(function (type, data) {
-      if (type === 'tick') {
+      if (type === 'tick' || type === 'countdown') {
         updateTime();
       } else if (type === 'generating') {
-        scheduleMask(g.noGuess ? '正在生成无猜布局…' : (g.guessMode ? '正在生成纯猜布局…' : '正在布雷…'));
+        scheduleMask(g.multiMine ? '正在生成复雷布局…' : (g.noGuess ? '正在生成无猜布局…' : (g.guessMode ? '正在生成纯猜布局…' : '正在布雷…')));
         updateHud();
       } else if (type === 'gen-progress') {
-        $('mask-text').textContent = (g.guessMode ? '正在生成纯猜布局…' : '正在生成无猜布局…') +
+        $('mask-text').textContent = (g.multiMine ? '正在生成复雷布局…' : (g.guessMode ? '正在生成纯猜布局…' : '正在生成无猜布局…')) +
           '（已尝试 ' + data.attempts + ' 次）';
       } else if (type === 'generated') {
         hideMask();
+        if (g.multiFailed) {
+          toast('复雷布局生成失败，已降级为随机布局', 2600);
+        }
         if (g.noGuessFailed) {
           toast('该配置无法生成无猜布局，已降级为随机布局', 2600);
         }
@@ -335,11 +458,20 @@
   function syncGameTitle() {
     if (!game) return;
     $('game-title').textContent = game.label;
-    $('game-sub').textContent = game.rows + '×' + game.cols + ' · ' + game.mines + ' 雷';
+    $('game-sub').textContent = game.rows + '×' + game.cols + ' · ' +
+      (game.multiMine ? mixText(game.mineMix) : game.mines + ' 雷');
     var chip = $('game-chip');
-    chip.hidden = !(game.noGuess || game.guessMode);
-    chip.textContent = game.guessMode ? '纯猜' : '无猜';
-    chip.classList.toggle('m-chip--accent', !!game.guessMode);
+    chip.hidden = !(game.hellMode || game.noGuess || game.guessMode || game.multiMine);
+    chip.textContent = game.hellMode ? '地狱' : (game.multiMine ? '复雷' : (game.guessMode ? '纯猜' : '无猜'));
+    chip.classList.toggle('m-chip--accent', !!(game.guessMode || game.multiMine));
+    chip.classList.toggle('m-chip--danger', !!game.hellMode);
+    var extra = $('game-extra');
+    var tags = [];
+    if (game.zeroTolerance) tags.push('零容错');
+    if (game.speedMode) tags.push(game.speedSeconds + ' 秒速战');
+    extra.hidden = tags.length === 0;
+    extra.textContent = tags.join(' · ');
+    $('app').classList.toggle('is-hell', !!game.hellMode);
   }
 
   function showMask(on, text) {
@@ -361,7 +493,7 @@
     // 宽屏间距略大，小棋盘的圆角与留白才不会显得局促；大棋盘仍压紧间隙
     var gap = (maxDim > 18) ? 2 : (wide ? 4 : 3);
     // 空间越充裕，小棋盘越应该放大。上限按棋盘规模分级，避免大棋盘格子过大。
-    var cap = maxDim <= 8 ? 72 : maxDim <= 12 ? 60 : maxDim <= 18 ? 50 : 44;
+    var cap = maxDim <= 8 ? 84 : maxDim <= 12 ? 70 : maxDim <= 18 ? 56 : 48;
     var size = Math.floor(Math.min(
       cap,
       (availW - gap * (game.cols - 1)) / game.cols,
@@ -400,6 +532,7 @@
     var st = game.cells[i];
     var cls = 'cell';
     var text = '';
+    var flagNum = '';
     var lost = game.status === 'lost';
     var won = game.status === 'won';
 
@@ -407,23 +540,36 @@
       cls += ' is-open';
       if (game.mine[i]) {
         cls += ' is-mine';
-        if (game.boomIndex === i) cls += ' is-boom';
+        if (game.boomIndex === i || game.allBoom) cls += ' is-boom';
+        if (game.multiMine) { cls += ' is-multi-mine'; text = String(game.mine[i]); }
       } else {
         var n = game.adj[i];
-        if (n > 0) { cls += ' n' + n; text = String(n); }
+        if (n > 0) {
+          cls += ' n' + n;
+          if (n >= 10) cls += ' is-bignum';
+          text = String(n);
+        }
       }
     } else if (st === Game.FLAG) {
       cls += ' is-flag';
-      if (lost && !game.mine[i]) cls += ' is-wrong';
+      if (game.flagStyles) {
+        flagNum = String(game.flagStyle(i));
+        cls += ' is-flag-' + flagNum;
+      }
+      if (lost && game.isFlagWrong(i)) cls += ' is-wrong';
       if (won) cls += ' is-win-flag';
     } else if (st === Game.QUESTION) {
       cls += ' is-q';
       text = '?';
     } else if (lost && game.generated && game.mine[i]) {
       cls += ' is-mine';
+      if (game.allBoom) cls += ' is-boom';
+      if (game.multiMine) { cls += ' is-multi-mine'; text = String(game.mine[i]); }
     }
 
     if (el.className !== cls) el.className = cls;
+    if (flagNum) el.dataset.flag = flagNum;
+    else if (el.dataset.flag) delete el.dataset.flag;
     if (el.textContent !== text) el.textContent = text;
   }
 
@@ -433,16 +579,41 @@
 
   function updateHud() {
     if (!game) return;
+    var multi = !!game.multiMine;
+    $('hud-mines').hidden = multi;
+    $('hud-mix').hidden = !multi;
     var left = game.remainingMines();
     $('mines-left').textContent = left;
     $('hud-mines').classList.toggle('is-negative', left < 0);
+    if (multi) {
+      var m = game.remainingMix();
+      $('mix-single').textContent = m.single;
+      $('mix-double').textContent = m.double;
+      $('mix-triple').textContent = m.triple;
+    }
     var face = $('btn-face');
-    face.textContent = game.status === 'won' ? '😎' : (game.status === 'lost' ? '😵' : (game.busy ? '😮' : '🙂'));
+    if (game.hellMode) {
+      face.textContent = game.status === 'won' ? '👿' : (game.status === 'lost' ? '👹' : '😈');
+    } else {
+      face.textContent = game.status === 'won' ? '😎' : (game.status === 'lost' ? '😵' : (game.busy ? '😮' : '🙂'));
+    }
   }
 
   function updateTime() {
     if (!game) return;
-    $('time-text').textContent = fmtTime(game.elapsed);
+    var txt = $('time-text');
+    var label = $('time-label');
+    var capsule = $('hud-time');
+    if (game.speedMode && !game.isOver()) {
+      var left = Math.ceil(game.countdownLeft() / 1000);
+      txt.textContent = fmtTime(left * 1000);
+      label.textContent = '剩余时间';
+      capsule.classList.toggle('is-urgent', left <= 5);
+    } else {
+      txt.textContent = fmtTime(game.elapsed);
+      label.textContent = '已用时间';
+      capsule.classList.remove('is-urgent');
+    }
   }
 
   function autosave() {
@@ -452,15 +623,23 @@
 
   function startNewGame() {
     var cfg = currentConfig();
-    if (cfg.mines >= cfg.rows * cfg.cols) {
-      toast('雷数必须小于格子总数');
+    if (cfg.mineCells >= cfg.rows * cfg.cols) {
+      toast('雷格数必须小于格子总数');
       return;
     }
-    var noGuess = settings.noGuess && Solver.noGuessFeasible(cfg.rows, cfg.cols, cfg.mines);
+    var noGuess = !settings.multiMine && !settings.hellMode && settings.noGuess &&
+      Solver.noGuessFeasible(cfg.rows, cfg.cols, cfg.mines);
     game = new Game({
       rows: cfg.rows, cols: cfg.cols, mines: cfg.mines,
       key: cfg.key, label: cfg.label, noGuess: noGuess,
-      guessMode: settings.guessMode && !noGuess,
+      guessMode: settings.guessMode && !noGuess && !settings.multiMine && !settings.hellMode,
+      multiMine: !!settings.multiMine,
+      hellMode: !!settings.hellMode,
+      flagStyles: !!settings.multiMine || !!settings.hellMode,
+      zeroTolerance: !!settings.zeroTolerance,
+      speedMode: !!settings.speedMode,
+      speedSeconds: settings.speedSeconds,
+      mineMix: cfg.mix,
       allowQuestion: settings.marks
     });
     bindGame(game);
@@ -470,6 +649,8 @@
     showScreen('game');
     showMask(false);
     buildBoard();
+    // 速战速决：进入对局即开始倒计时；首击布雷完成后再重置一轮
+    if (game.speedMode) game.startTimer();
     Sound.play('start');
     autosave();
     if (!Store.guideSeen()) showGuide();
@@ -485,7 +666,8 @@
     showScreen('game');
     showMask(false);
     buildBoard();
-    game.resumeTimer();
+    if (game.speedMode) game.startTimer();
+    else game.resumeTimer();
     Sound.play('start');
   }
 
@@ -494,6 +676,7 @@
       autosave();
       game.pauseTimer();
     }
+    $('app').classList.remove('is-hell');
     showScreen('home');
     refreshContinue();
     renderDifficultyList();
@@ -507,7 +690,8 @@
     updateHud();
     var res = Store.recordResult({
       key: game.key, win: true, timeMs: Math.round(game.elapsed),
-      noGuess: game.noGuess, guessMode: game.guessMode
+      noGuess: game.noGuess, guessMode: game.guessMode, multiMine: game.multiMine,
+      zeroTolerance: game.zeroTolerance, speedMode: game.speedMode, hellMode: game.hellMode
     });
     Store.clearSave();
     lastResultKey = game.key;
@@ -526,7 +710,8 @@
     setTimeout(function () { board.classList.remove('is-shake'); }, 460);
     Store.recordResult({
       key: game.key, win: false, timeMs: Math.round(game.elapsed),
-      noGuess: game.noGuess, guessMode: game.guessMode
+      noGuess: game.noGuess, guessMode: game.guessMode, multiMine: game.multiMine,
+      zeroTolerance: game.zeroTolerance, speedMode: game.speedMode, hellMode: game.hellMode
     });
     Store.clearSave();
     lastResultKey = game.key;
@@ -545,17 +730,24 @@
       if (res && res.isBest) chips += '<span class="m-chip m-chip--accent">新纪录</span>';
       if (res && res.rank > 0) chips += '<span class="m-chip">排行第 ' + res.rank + '</span>';
     }
-    if (game.guessMode) {
+    if (game.hellMode) {
+      chips += '<span class="m-chip m-chip--danger">地狱模式</span>';
+    } else if (game.multiMine) {
+      chips += '<span class="m-chip m-chip--accent">复雷模式</span>';
+      chips += '<span class="m-chip">' + mixText(game.mineMix) + '</span>';
+    } else if (game.guessMode) {
       chips += '<span class="m-chip m-chip--accent">纯猜模式</span>';
       if (game.guessCount > 0) chips += '<span class="m-chip">必猜 ' + game.guessCount + ' 格</span>';
     } else if (game.noGuess) {
       chips += '<span class="m-chip m-chip--success">无猜模式</span>';
     }
+    if (game.zeroTolerance) chips += '<span class="m-chip m-chip--danger">零容错</span>';
+    if (game.speedMode) chips += '<span class="m-chip">' + game.speedSeconds + ' 秒速战</span>';
     if (!win) chips += '<span class="m-chip m-chip--danger">失败</span>';
 
     var rate = b.played > 0 ? Math.round(b.wins / b.played * 100) + '%' : '—';
     box.innerHTML =
-      '<div class="result__icon">' + (win ? '🎉' : '💥') + '</div>' +
+      '<div class="result__icon">' + (game.hellMode ? (win ? '👿' : '👹') : (win ? '🎉' : '💥')) + '</div>' +
       '<h2>' + (win ? '扫雷成功' : '踩到雷了') + '</h2>' +
       '<p>' + esc(game.label) + ' · ' + game.rows + '×' + game.cols + ' · ' + game.mines + ' 雷</p>' +
       '<div class="result__time">' + (win ? fmtTimePrecise(game.elapsed) : fmtTime(game.elapsed)) + '</div>' +
@@ -604,7 +796,9 @@
   }
 
   function afterMark(r) {
-    if (!r || r.type !== 'mark') return;
+    if (!r) return;
+    if (r.type === 'boom-all') { renderAllCells(); updateHud(); return; }
+    if (r.type !== 'mark') return;
     renderCell(r.index);
     updateHud();
     if (r.state === Game.FLAG) Sound.play('flag');
@@ -709,10 +903,42 @@
     if (!settings.marks && mode === 'question') mode = 'dig';
     var btns = document.querySelectorAll('#mode-seg .mode-btn');
     for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('is-on', btns[i].dataset.mode === mode);
+    if ($('classic-mines')) $('classic-mines').hidden = !!settings.multiMine;
+    if ($('multi-mines')) $('multi-mines').hidden = !settings.multiMine;
+    var opts = $('speed-opts');
+    if (opts) opts.hidden = !settings.speedMode && !settings.hellMode;
+    var secs = settings.hellMode ? 20 : settings.speedSeconds;
+    var sb = document.querySelectorAll('#speed-seg [data-speed]');
+    for (var j = 0; j < sb.length; j++) {
+      sb[j].classList.toggle('is-on', parseInt(sb[j].dataset.speed, 10) === secs);
+      sb[j].disabled = !!settings.hellMode;
+    }
   }
 
   /* ---------------- 新手引导 ---------------- */
   function showGuide() {
+    var multi = !!settings.multiMine;
+    var desc = $('guide-num-desc');
+    if (desc) {
+      desc.innerHTML = multi
+        ? '<b>轻点</b>翻开，数字 = 周围 8 格雷数之和（8 以上换色）'
+        : '<b>轻点</b>翻开，数字 = 周围 8 格雷数之和';
+    }
+    var chord = $('guide-chord-desc');
+    if (chord) {
+      chord.innerHTML = '<b>点已翻开的数字</b>，旗数达标自动展开周围';
+    }
+    var items = {
+      'guide-multi-item': multi,
+      'guide-flag-item': multi || !!settings.hellMode,
+      'guide-zero-item': !!settings.zeroTolerance || !!settings.hellMode,
+      'guide-speed-item': !!settings.speedMode || !!settings.hellMode,
+      'guide-hell-item': !!settings.hellMode
+    };
+    Object.keys(items).forEach(function (id) { var el = $(id); if (el) el.hidden = !items[id]; });
+    var sd = $('guide-speed-desc');
+    if (sd) sd.innerHTML = '<b>速战速决</b>：' + (settings.hellMode ? 20 : settings.speedSeconds) +
+      ' 秒倒计时，翻安全格重置，归零全爆';
     $('guide').hidden = false;
     $('guide-scrim').hidden = false;
     requestAnimationFrame(function () {
@@ -745,7 +971,9 @@
           '<span class="rank__no' + (idx < 3 ? ' is-' + (idx + 1) : '') + '">' + (idx + 1) + '</span>' +
           '<span class="rank__time">' + fmtTimePrecise(r.t) + '</span>' +
           '<span class="rank__meta">' +
-            (r.gm ? '<span class="m-chip m-chip--accent">纯猜</span>' : (r.ng ? '<span class="m-chip m-chip--success">无猜</span>' : '')) +
+            (r.hm ? '<span class="m-chip m-chip--danger">地狱</span>' : (r.mm ? '<span class="m-chip m-chip--accent">复雷</span>' : (r.gm ? '<span class="m-chip m-chip--accent">纯猜</span>' : (r.ng ? '<span class="m-chip m-chip--success">无猜</span>' : '')))) +
+            (r.zt ? '<span class="m-chip m-chip--xs">零容错</span>' : '') +
+            (r.sp ? '<span class="m-chip m-chip--xs">速战</span>' : '') +
             fmtDate(r.at) + '</span>' +
           '</div>';
       });
@@ -821,13 +1049,16 @@
       settings.custom = {
         rows: parseInt($('rng-rows').value, 10) || 12,
         cols: parseInt($('rng-cols').value, 10) || 12,
-        mines: parseInt($('rng-mines').value, 10) || 1
+        mines: parseInt($('rng-mines').value, 10) || 1,
+        single: parseInt($('rng-mines1').value, 10) || 0,
+        double: parseInt($('rng-mines2').value, 10) || 0,
+        triple: parseInt($('rng-mines3').value, 10) || 0
       };
       Store.saveSettings(settings);
       syncCustomUI();
       renderDifficultyList();
     }
-    ['rng-rows', 'rng-cols', 'rng-mines'].forEach(function (id) {
+    ['rng-rows', 'rng-cols', 'rng-mines', 'rng-mines1', 'rng-mines2', 'rng-mines3'].forEach(function (id) {
       $(id).addEventListener('input', onRange);
     });
 
@@ -837,19 +1068,30 @@
       if (!sw) return;
       var k = sw.dataset.setting;
       if (sw.getAttribute('aria-disabled') === 'true') {
-        toast('当前配置无法启用无猜模式');
+        toast('当前模式下该玩法不可更改');
         return;
       }
       settings[k] = !settings[k];
-      // 无猜与纯猜互斥：打开其中一个就关掉另一个
-      if (k === 'noGuess' && settings.noGuess) settings.guessMode = false;
-      if (k === 'guessMode' && settings.guessMode) settings.noGuess = false;
       Store.saveSettings(settings);
       Sound.setEnabled(settings.sound);
       Sound.play('tap');
       syncSwitches();
       if (k === 'marks' && game) game.allowQuestion = settings.marks;
-      if (k === 'noGuess' || k === 'guessMode') syncNoGuessUI();
+      if (k === 'noGuess' || k === 'guessMode' || k === 'multiMine' || k === 'hellMode') {
+        syncNoGuessUI(); syncCustomUI(); renderDifficultyList();
+      }
+      if (k === 'speedMode' || k === 'zeroTolerance') syncStartButton();
+    });
+
+    // 速战速决：倒计时长度
+    $('speed-seg').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-speed]');
+      if (!b || settings.hellMode) return;
+      settings.speedSeconds = parseInt(b.dataset.speed, 10) || 20;
+      Store.saveSettings(settings);
+      Sound.play('tap');
+      syncModeUI();
+      syncStartButton();
     });
 
     // 开始 / 继续 / 放弃

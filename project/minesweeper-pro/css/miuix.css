@@ -224,6 +224,10 @@ h1, h2, h3, p { margin: 0; }
   background: var(--m-line);
 }
 .m-item--press:active { background: var(--m-card-2); }
+/* 冲突玩法：整行弱化，明确「不支持」且不可切换 */
+.m-item[aria-disabled="true"] { cursor: default; }
+.m-item[aria-disabled="true"] .m-item__title { color: var(--m-text-3); }
+.m-item[aria-disabled="true"] .m-switch { opacity: .45; }
 .m-item__main { flex: 1; min-width: 0; }
 .m-item__title { display: block; font-size: 16px; font-weight: 500; }
 .m-item__sub { display: block; margin-top: 2px; font-size: 12.5px; color: var(--m-text-3); }
@@ -239,7 +243,27 @@ h1, h2, h3, p { margin: 0; }
   font-size: 15px;
   font-weight: 700;
   color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 3px 10px rgba(16, 24, 40, .14);
 }
+.m-dot svg { width: 20px; height: 20px; display: block; }
+
+/* 设置页：英文名与版本信息 */
+.m-sheet__en { margin-left: 8px; font-size: 11.5px; font-weight: 500; color: var(--m-text-3); letter-spacing: .3px; }
+.m-about {
+  margin: 14px 0 22px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--m-r-lg);
+  background: linear-gradient(140deg, var(--m-primary-soft), transparent 75%), var(--m-card);
+  box-shadow: var(--m-shadow-1);
+  text-align: center;
+}
+.m-about b { font-size: 17px; font-weight: 650; letter-spacing: .5px; }
+.m-about span { font-size: 12.5px; color: var(--m-text-2); }
+.m-about__ver { margin-top: 4px; font-size: 12px !important; color: var(--m-primary) !important; font-weight: 600; }
 
 /* 选中态（单选列表） */
 .m-item.is-selected { background: var(--m-primary-soft); }
@@ -339,7 +363,14 @@ h1, h2, h3, p { margin: 0; }
   width: 24px; height: 24px; border: none; border-radius: 50%;
   background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .22);
 }
-.m-range-hint { margin-top: 2px; font-size: 12px; color: var(--m-text-3); }
+.m-range-hint {
+  margin: 0;
+  padding: 2px 16px 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--m-text-3);
+  overflow-wrap: anywhere;
+}
 
 /* ---------------- 分段控制器 ---------------- */
 .m-seg {
