@@ -27,7 +27,8 @@
 
     // 地狱模式：强制三色旗、插旗 0 容错、20 秒速战，与棋盘尺寸和难度无关
     this.flagStyles = this.hellMode || this.multiMine || !!opts.flagStyles;
-    this.zeroTolerance = this.hellMode || !!opts.zeroTolerance;
+    // 复雷与插旗 0 容错互斥（地狱模式自身保留零容错）
+    this.zeroTolerance = this.hellMode || (!this.multiMine && !!opts.zeroTolerance);
     this.speedMode = this.hellMode || !!opts.speedMode;
     this.speedSeconds = this.hellMode ? 20 : ([10, 20, 30].indexOf(opts.speedSeconds) >= 0 ? opts.speedSeconds : 20);
 

@@ -75,15 +75,7 @@
   color: var(--m-primary);
   background: var(--m-primary-soft);
 }
-.play-guide__row--multi .play-guide__ic {
-  color: #fff;
-  background: linear-gradient(135deg, var(--m-danger), #ff8a1a);
-}
 .play-guide__row--multi { color: var(--m-text); }
-.play-guide__row--flag .play-guide__ic { color: var(--n12); background: var(--m-primary-soft); }
-.play-guide__row--danger .play-guide__ic { color: #fff; background: var(--m-danger); }
-.play-guide__row--speed .play-guide__ic { color: var(--m-primary); background: var(--m-primary-soft); }
-.play-guide__row--hell .play-guide__ic { color: #fff; background: linear-gradient(135deg, #8b5cf6, #5b21b6); }
 
 /* 开始按钮：主标题 + 当前配置副标题 */
 .m-btn--stack {
@@ -164,7 +156,9 @@
   height: 50px;
   padding: 0 14px;
   border-radius: var(--m-r-lg);
-  background: var(--m-card);
+  background: var(--m-glass-strong);
+  backdrop-filter: blur(12px) saturate(1.1);
+  -webkit-backdrop-filter: blur(12px) saturate(1.1);
   box-shadow: var(--m-shadow-1);
   display: flex;
   align-items: center;
@@ -292,6 +286,21 @@
 }
 .cell.is-pressed { transform: scale(.88); }
 
+/* 大棋盘：关闭每格动画与阴影，避免洪水展开时数百个合成层同时重绘 */
+.board.is-large .cell {
+  transition: none;
+  animation: none !important;
+  box-shadow: none;
+  contain: layout style paint;
+}
+.board.is-large .cell.is-pressed { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .cell, .cell.is-open, .cell.is-flag, .cell.is-boom, .cell.is-win-flag {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 .cell.is-open {
   background: var(--cell-open);
   border-color: transparent;
@@ -377,8 +386,8 @@
   display: grid;
   place-items: center;
   background: rgba(128, 128, 128, .18);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 .board-mask__box {
   padding: 16px 22px;
@@ -454,7 +463,9 @@
   max-width: 340px;
   padding: 22px 20px 18px;
   border-radius: 22px;
-  background: var(--m-card);
+  background: var(--m-glass-strong);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
   box-shadow: var(--m-shadow-2);
   animation: resultPop 320ms var(--m-ease-out);
 }
@@ -775,7 +786,7 @@
   }
 }
 
-/* ---------------- V1.1.0 视觉打磨 ---------------- */
+/* ---------------- V1.2.0 视觉打磨 ---------------- */
 /* 细节只增强层次，不改变文字颜色与字号，保证可读性 */
 .board {
   box-shadow: var(--m-shadow-1), inset 0 1px 0 var(--m-line);

@@ -14,6 +14,8 @@
   --m-text-3: #969ba3;
   --m-line: rgba(0, 0, 0, .07);
   --m-line-strong: rgba(0, 0, 0, .12);
+  --m-glass: rgba(255, 255, 255, .82);
+  --m-glass-strong: rgba(255, 255, 255, .92);
 
   --m-primary: #3482ff;
   --m-primary-press: #2470e6;
@@ -61,6 +63,8 @@
   --m-text-3: #70767f;
   --m-line: rgba(255, 255, 255, .08);
   --m-line-strong: rgba(255, 255, 255, .14);
+  --m-glass: rgba(22, 24, 29, .82);
+  --m-glass-strong: rgba(22, 24, 29, .93);
 
   --m-primary: #4c96ff;
   --m-primary-press: #3b84ee;
@@ -141,6 +145,8 @@ h1, h2, h3, p { margin: 0; }
   width: 100%;
   max-width: var(--m-page-max);
   margin: 0 auto;
+  /* 与页面同色的纯色背景：避免宽屏通栏时与内容区产生上下色条 */
+  background: var(--m-bg);
 }
 .m-topbar__title { flex: 1; min-width: 0; }
 .m-topbar__title h1 {
@@ -438,6 +444,8 @@ h1, h2, h3, p { margin: 0; }
   width: 100%;
   max-width: var(--m-page-max);
   margin: 0 auto;
+  /* 与页面同色的纯色背景：避免宽屏通栏时与内容区产生上下色条 */
+  background: var(--m-bg);
 }
 
 /* ---------------- 徽标 / 提示 ---------------- */
@@ -472,8 +480,8 @@ h1, h2, h3, p { margin: 0; }
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, .42);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   opacity: 0;
   transition: opacity 240ms var(--m-ease);
   z-index: 40;
@@ -491,7 +499,9 @@ h1, h2, h3, p { margin: 0; }
   max-height: 88vh;
   display: flex;
   flex-direction: column;
-  background: var(--m-card);
+  background: var(--m-glass-strong);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
   border-radius: var(--m-r-xl) var(--m-r-xl) 0 0;
   box-shadow: var(--m-shadow-2);
   transform: translateY(104%);
@@ -546,7 +556,9 @@ h1, h2, h3, p { margin: 0; }
 .m-dialog__box {
   width: 100%;
   max-width: 340px;
-  background: var(--m-card);
+  background: var(--m-glass-strong);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
   border-radius: var(--m-r-xl);
   padding: 24px 22px 18px;
   box-shadow: var(--m-shadow-2);

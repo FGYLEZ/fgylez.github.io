@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  window.MS_VERSION = '1.0.0';
+  window.MS_VERSION = '1.2.0';
 
   function report(msg) {
     try {

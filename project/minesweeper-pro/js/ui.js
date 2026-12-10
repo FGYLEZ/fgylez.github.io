@@ -37,6 +37,8 @@
   var settings = Store.loadSettings();
   var game = null;
   var cellEls = [];
+  var pressedIndex = -1;
+  var saveTimer = null;
   var mode = 'dig';
   var statsTab = 'easy';
   var ptr = null;
@@ -71,26 +73,49 @@
   function mixText(m) {
     return '单' + m.single + ' 双' + m.double + ' 三' + m.triple;
   }
-  /** 把三档雷格数量约束到棋盘容量与 719 颗上限内 */
+  // 手机竖屏下把横向大棋盘转为纵向，减少两侧留白
+  function isPortraitPhone() {
+    return typeof window !== 'undefined' && !!window.matchMedia &&
+      window.matchMedia('(orientation: portrait) and (max-width: 760px)').matches;
+  }
+  function orientedBoard(rows, cols) {
+    if (isPortraitPhone() && cols > rows && Math.max(rows, cols) >= 20) {
+      return { rows: cols, cols: rows };
+    }
+    return { rows: rows, cols: cols };
+  }
+  /** 把三档雷格数量约束到棋盘容量与 719 颗上限内；超限时只削减，不转换成单雷 */
   function normalizeMix(mix, N) {
     var s = Math.max(0, parseInt(mix.single, 10) || 0);
     var d = Math.max(0, parseInt(mix.double, 10) || 0);
     var t = Math.max(0, parseInt(mix.triple, 10) || 0);
     var cap = Math.min(MAX_MINES, N - 1);
     while (s + 2 * d + 3 * t > cap) {
-      if (t > 0) { t--; d++; }
-      else if (d > 0) { d--; s++; }
+      if (t > 0) t--;
+      else if (d > 0) d--;
       else if (s > 0) s--;
       else break;
     }
     while (s + d + t > N - 1) {
-      if (s > 0) s--;
+      if (t > 0) t--;
       else if (d > 0) d--;
-      else if (t > 0) t--;
+      else if (s > 0) s--;
       else break;
     }
     if (s + d + t === 0 && cap >= 1) s = 1;
     return { single: s, double: d, triple: t };
+  }
+  /** 根据另外两档的当前值算出每根滑块还能加多少，避免调到一半突然“拉满单雷” */
+  function mixCaps(N, mix) {
+    var cap = Math.min(MAX_MINES, N - 1);
+    var s = Math.max(0, mix.single | 0);
+    var d = Math.max(0, mix.double | 0);
+    var t = Math.max(0, mix.triple | 0);
+    return {
+      single: Math.max(0, Math.min(cap, cap - 2 * d - 3 * t, N - 1 - d - t)),
+      double: Math.max(0, Math.min(Math.floor(cap / 2), Math.floor((cap - s - 3 * t) / 2), N - 1 - s - t)),
+      triple: Math.max(0, Math.min(Math.floor(cap / 3), Math.floor((cap - s - 2 * d) / 3), N - 1 - s - d))
+    };
   }
 
   /* ---------------- 主题 ---------------- */
@@ -201,17 +226,19 @@
       // 经典模式以「雷数」为准；复雷模式才以三档雷格数量为准
       var mix = settings.multiMine ? normalizeMix(c, N) : Solver.splitMineMix(mines);
       var units = settings.multiMine ? Solver.mixUnits(mix) : mines;
+      var dim = orientedBoard(c.rows, c.cols);
       return {
         key: 'custom:' + c.rows + 'x' + c.cols + ':' + units,
-        label: '自定义', rows: c.rows, cols: c.cols, mines: units,
+        label: '自定义', rows: dim.rows, cols: dim.cols, mines: units,
         mix: mix, mineCells: settings.multiMine ? Solver.mixCells(mix) : mines,
         icon: ICON.sliders, cls: 'd-custom'
       };
     }
     var p = presetByKey(settings.difficulty) || PRESETS[1];
     var pm = Solver.splitMineMix(p.mines);
+    var dim = orientedBoard(p.rows, p.cols);
     return {
-      key: p.key, label: p.name, rows: p.rows, cols: p.cols, mines: p.mines,
+      key: p.key, label: p.name, rows: dim.rows, cols: dim.cols, mines: p.mines,
       mix: pm, mineCells: settings.multiMine ? Solver.mixCells(pm) : p.mines,
       icon: p.icon, cls: p.cls
     };
@@ -282,19 +309,28 @@
     colsEl.value = c.cols;
     var N = c.rows * c.cols;
     var maxMines = Math.max(1, Math.min(MAX_MINES, N - 1));
-    if (c.mines > maxMines) c.mines = maxMines;
-    if (c.mines < 1) c.mines = 1;
+    var changed = false;
+    if (c.mines > maxMines) { c.mines = maxMines; changed = true; }
+    if (c.mines < 1) { c.mines = 1; changed = true; }
     minesEl.max = maxMines;
     minesEl.value = c.mines;
 
     var mix = settings.multiMine ? normalizeMix(c, N) : Solver.splitMineMix(c.mines);
+    if (c.single !== mix.single || c.double !== mix.double || c.triple !== mix.triple) changed = true;
     c.single = mix.single; c.double = mix.double; c.triple = mix.triple;
-    if (settings.multiMine) c.mines = Solver.mixUnits(mix);
+    if (settings.multiMine && c.mines !== Solver.mixUnits(mix)) {
+      c.mines = Solver.mixUnits(mix);
+      changed = true;
+    }
+    if (changed) Store.saveSettings(settings);
     var m1 = $('rng-mines1'), m2 = $('rng-mines2'), m3 = $('rng-mines3');
-    m1.max = Math.min(MAX_MINES, N - 1);
-    m2.max = Math.min(Math.floor(MAX_MINES / 2), N - 1);
-    m3.max = Math.min(Math.floor(MAX_MINES / 3), N - 1);
-    m1.value = mix.single; m2.value = mix.double; m3.value = mix.triple;
+    var caps = mixCaps(N, mix);
+    m1.max = caps.single;
+    m2.max = caps.double;
+    m3.max = caps.triple;
+    m1.value = Math.min(mix.single, caps.single);
+    m2.value = Math.min(mix.double, caps.double);
+    m3.value = Math.min(mix.triple, caps.triple);
     $('val-mines1').textContent = mix.single;
     $('val-mines2').textContent = mix.double;
     $('val-mines3').textContent = mix.triple;
@@ -330,6 +366,7 @@
     { key: 'multiMine', sub: 'multimine-sub', normal: '一格可藏 1～3 颗雷',           label: '复雷' },
     { key: 'hellMode',  sub: 'hellmode-sub',  normal: '三色旗 · 零容错 · 20 秒速战，任意棋盘可用', label: '地狱' }
   ];
+  var ZT_NORMAL = '旗子插错，所有雷立即爆炸';
 
   function syncNoGuessUI() {
     var cfg = currentConfig();
@@ -347,6 +384,11 @@
     }
     // 雷密度过高时自动关闭无猜
     if (settings.noGuess && !noGuessOK) { settings.noGuess = false; changed = true; active = ''; }
+    // 复雷与插旗 0 容错互斥；地狱模式自身包含零容错，不走这条限制
+    if (!settings.hellMode && settings.multiMine && settings.zeroTolerance) {
+      settings.zeroTolerance = false;
+      changed = true;
+    }
     if (changed) Store.saveSettings(settings);
 
     for (var i = 0; i < LAYOUT_MODES.length; i++) {
@@ -361,16 +403,34 @@
       if (sub) sub.textContent = reason || m.normal;
     }
 
-    // 地狱模式强制开启复雷 / 零容错 / 速战：显示为开启且禁用，副标题说明来源
+    // 复雷与插旗 0 容错互斥：双方开启时对方不可切换（地狱模式除外）
+    var ztBlocked = !!settings.multiMine && !settings.hellMode;
+    var ztEls = document.querySelectorAll('[data-setting="zeroTolerance"]');
+    for (var z = 0; z < ztEls.length; z++) ztEls[z].setAttribute('aria-disabled', ztBlocked ? 'true' : 'false');
+    var ztSub = $('zerotolerance-sub');
+    if (ztSub && !settings.hellMode) ztSub.textContent = ztBlocked ? '复雷模式不支持 0 容错' : ZT_NORMAL;
+    var mmBlocked = !!settings.zeroTolerance && !settings.hellMode;
+    if (mmBlocked) {
+      var mmEls = document.querySelectorAll('[data-setting="multiMine"]');
+      for (var q = 0; q < mmEls.length; q++) mmEls[q].setAttribute('aria-disabled', 'true');
+      var mmSub = $('multimine-sub');
+      if (mmSub) mmSub.textContent = '插旗 0 容错不支持复雷';
+    }
+
+    // 地狱模式强制零容错 / 速战：显示为开启且禁用；复雷不属于强制项，按布局互斥显示为「不支持」
+    // 关闭地狱时必须显式恢复各开关可用性，尤其速战（它没有其它禁用来源，否则会永久禁用）
     for (var f = 0; f < HELL_FORCED.length; f++) {
       var rule = HELL_FORCED[f];
       var forced = !!settings.hellMode;
+      var disabled = forced || (rule.key === 'zeroTolerance' && ztBlocked);
       var ruleEls = document.querySelectorAll('[data-setting="' + rule.key + '"]');
-      for (var r = 0; r < ruleEls.length; r++) {
-        ruleEls[r].setAttribute('aria-disabled', forced ? 'true' : 'false');
-      }
+      for (var r = 0; r < ruleEls.length; r++) ruleEls[r].setAttribute('aria-disabled', disabled ? 'true' : 'false');
       var rsub = $(rule.sub);
-      if (rsub) rsub.textContent = forced ? '地狱模式强制开启' : rule.normal;
+      if (rsub) {
+        if (forced) rsub.textContent = '地狱模式强制开启';
+        else if (rule.key === 'zeroTolerance' && ztBlocked) rsub.textContent = '复雷模式不支持 0 容错';
+        else rsub.textContent = rule.normal;
+      }
     }
 
     syncSwitches();
@@ -378,8 +438,8 @@
   }
 
   // 地狱模式强制开启的规则开关（显示为开启，且不可关闭）
+  // 复雷不再属于强制项：地狱下显示为关闭 + 「当前模式不支持复雷」
   var HELL_FORCED = [
-    { key: 'multiMine',     sub: 'multimine-sub',     normal: '一格可藏 1～3 颗雷' },
     { key: 'zeroTolerance', sub: 'zerotolerance-sub', normal: '旗子插错，所有雷立即爆炸' },
     { key: 'speedMode',     sub: 'speedmode-sub',     normal: '开局倒计时，翻开安全格重置' }
   ];
@@ -389,8 +449,8 @@
     for (var i = 0; i < els.length; i++) {
       var k = els[i].dataset.setting;
       var v = !!settings[k];
-      // 地狱模式强制：复雷 / 零容错 / 速战始终显示为开启
-      if (settings.hellMode && (k === 'multiMine' || k === 'zeroTolerance' || k === 'speedMode')) v = true;
+      // 地狱模式强制：仅零容错 / 速战显示为开启；复雷显示为真实值（关闭）
+      if (settings.hellMode && (k === 'zeroTolerance' || k === 'speedMode')) v = true;
       els[i].setAttribute('aria-checked', v ? 'true' : 'false');
       var sw = els[i].querySelector('.m-switch');
       if (sw) sw.setAttribute('aria-checked', v ? 'true' : 'false');
@@ -484,6 +544,7 @@
     if (!game) return;
     var area = $('board-area');
     var board = $('board');
+    board.classList.toggle('is-large', game.N >= 300);
     var availW = area.clientWidth - 24 - 8 - 20;
     var availH = area.clientHeight - 12 - 8 - 20;
     if (availW <= 0 || availH <= 0) return;
@@ -616,9 +677,19 @@
     }
   }
 
-  function autosave() {
+  function autosave(immediate) {
     if (!game || game.isOver()) return;
-    Store.setSave(game.serialize());
+    clearTimeout(saveTimer);
+    if (immediate) {
+      saveTimer = null;
+      Store.setSave(game.serialize());
+      return;
+    }
+    // 大棋盘连续翻开时避免每次都序列化并写 localStorage
+    saveTimer = setTimeout(function () {
+      saveTimer = null;
+      if (game && !game.isOver()) Store.setSave(game.serialize());
+    }, 180);
   }
 
   function startNewGame() {
@@ -652,7 +723,7 @@
     // 速战速决：进入对局即开始倒计时；首击布雷完成后再重置一轮
     if (game.speedMode) game.startTimer();
     Sound.play('start');
-    autosave();
+    autosave(true);
     if (!Store.guideSeen()) showGuide();
   }
 
@@ -673,7 +744,7 @@
 
   function leaveGame() {
     if (game) {
-      autosave();
+      autosave(true);
       game.pauseTimer();
     }
     $('app').classList.remove('is-hell');
@@ -790,9 +861,10 @@
   }
 
   function clearPress() {
-    for (var i = 0; i < cellEls.length; i++) {
-      if (cellEls[i].classList.contains('is-pressed')) cellEls[i].classList.remove('is-pressed');
+    if (pressedIndex >= 0 && cellEls[pressedIndex]) {
+      cellEls[pressedIndex].classList.remove('is-pressed');
     }
+    pressedIndex = -1;
   }
 
   function afterMark(r) {
@@ -861,7 +933,9 @@
       if (e.button === 2) { e.preventDefault(); markCycle(i); return; }
       if (e.button !== 0) return;
       if (ptr) return;
+      clearPress();
       ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, index: i, fired: false, moved: false, timer: null };
+      pressedIndex = i;
       cellEls[i].classList.add('is-pressed');
       ptr.timer = setTimeout(function () {
         if (!ptr || ptr.fired) return;
@@ -920,13 +994,11 @@
     var multi = !!settings.multiMine;
     var desc = $('guide-num-desc');
     if (desc) {
-      desc.innerHTML = multi
-        ? '<b>轻点</b>翻开，数字 = 周围 8 格雷数之和（8 以上换色）'
-        : '<b>轻点</b>翻开，数字 = 周围 8 格雷数之和';
+      desc.innerHTML = '<b>轻点</b>翻开，数字 = 周围 8 格雷数之和';
     }
     var chord = $('guide-chord-desc');
     if (chord) {
-      chord.innerHTML = '<b>点已翻开的数字</b>，旗数达标自动展开周围';
+      chord.innerHTML = '<b>点数字</b>自动展开周围';
     }
     var items = {
       'guide-multi-item': multi,
@@ -1077,7 +1149,7 @@
       Sound.play('tap');
       syncSwitches();
       if (k === 'marks' && game) game.allowQuestion = settings.marks;
-      if (k === 'noGuess' || k === 'guessMode' || k === 'multiMine' || k === 'hellMode') {
+      if (k === 'noGuess' || k === 'guessMode' || k === 'multiMine' || k === 'hellMode' || k === 'zeroTolerance') {
         syncNoGuessUI(); syncCustomUI(); renderDifficultyList();
       }
       if (k === 'speedMode' || k === 'zeroTolerance') syncStartButton();
@@ -1246,7 +1318,7 @@
     // 页面可见性 / 卸载：暂停计时并保存
     document.addEventListener('visibilitychange', function () {
       if (!game) return;
-      if (document.hidden) { autosave(); game.pauseTimer(); }
+      if (document.hidden) { autosave(true); game.pauseTimer(); }
       else if ($('screen-game').classList.contains('is-active')) game.resumeTimer();
     });
     window.addEventListener('pagehide', autosave);

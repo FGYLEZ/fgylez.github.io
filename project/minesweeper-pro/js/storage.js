@@ -63,6 +63,8 @@
         if (typeof s[k] === typeof DEFAULT_SETTINGS[k]) out[k] = s[k];
       });
       if ([10, 20, 30].indexOf(out.speedSeconds) < 0) out.speedSeconds = 20;
+      // 复雷与插旗 0 容错互斥；地狱模式自身包含零容错，不受此限
+      if (out.multiMine && out.zeroTolerance && !out.hellMode) out.zeroTolerance = false;
       if (s.custom && typeof s.custom === 'object') {
         var cm = clampInt(s.custom.mines, 1, 719, 20);
         var t = Math.floor(cm / 12), d = Math.floor((cm - 3 * t) / 4), sg = cm - 3 * t - 2 * d;

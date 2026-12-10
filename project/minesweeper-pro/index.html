@@ -147,14 +147,14 @@
           <!-- 玩法说明：所有规则一次说清，不重复废话 -->
           <h2 class="m-section">玩法说明</h2>
           <div class="m-card play-guide">
-            <div class="play-guide__row"><span class="play-guide__ic">1</span><div><b>轻点</b>翻开，数字 = 周围 8 格雷数之和（8 以上换色）</div></div>
-            <div class="play-guide__row"><span class="play-guide__ic">2</span><div><b>长按或右键</b>插旗；「问号」独立标记</div></div>
-            <div class="play-guide__row"><span class="play-guide__ic">3</span><div><b>点已翻开的数字</b>，旗数达标自动展开周围</div></div>
-            <div class="play-guide__row play-guide__row--multi"><span class="play-guide__ic">雷</span><div><b>复雷</b>：一格可藏 1～3 雷，HUD 分列三档剩余</div></div>
-            <div class="play-guide__row play-guide__row--flag"><span class="play-guide__ic">旗</span><div><b>三色旗</b>：右键循环 1 / 2 / 3 颗，右下数字 = 标记雷数</div></div>
-            <div class="play-guide__row play-guide__row--danger"><span class="play-guide__ic">零</span><div><b>插旗 0 容错</b>：旗错即全雷爆炸判负</div></div>
-            <div class="play-guide__row play-guide__row--speed"><span class="play-guide__ic">秒</span><div><b>速战速决</b>：翻安全格重置倒计时，归零全雷爆炸</div></div>
-            <div class="play-guide__row play-guide__row--hell"><span class="play-guide__ic">狱</span><div><b>地狱模式</b>：强制三色旗 + 零容错 + 20 秒速战</div></div>
+            <div class="play-guide__row"><span class="play-guide__ic">1</span><div><b>轻点</b>翻开，数字 = 周围 8 格雷数之和</div></div>
+            <div class="play-guide__row"><span class="play-guide__ic">2</span><div><b>长按或右键</b>插旗；问号独立标记</div></div>
+            <div class="play-guide__row"><span class="play-guide__ic">3</span><div><b>点数字</b>自动展开周围</div></div>
+            <div class="play-guide__row play-guide__row--multi"><span class="play-guide__ic">雷</span><div><b>复雷</b>：一格 1～3 雷，HUD 三档剩余</div></div>
+            <div class="play-guide__row play-guide__row--flag"><span class="play-guide__ic">旗</span><div><b>三色旗</b>：右键循环 1/2/3 颗</div></div>
+            <div class="play-guide__row play-guide__row--danger"><span class="play-guide__ic">零</span><div><b>插旗 0 容错</b>：旗错即爆</div></div>
+            <div class="play-guide__row play-guide__row--speed"><span class="play-guide__ic">秒</span><div><b>速战速决</b>：翻安全格重置，归零全爆</div></div>
+            <div class="play-guide__row play-guide__row--hell"><span class="play-guide__ic">狱</span><div><b>地狱模式</b>：三色旗 + 零容错 + 20 秒</div></div>
           </div>
         </div>
       </div>
@@ -244,31 +244,31 @@
         </li>
         <li>
           <span class="guide__ic guide__ic--flag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4h11l-2.6 4L17 12H6"/></svg></span>
-          <div><b>长按或右键</b>插旗；「问号」独立标记</div>
+          <div><b>长按或右键</b>插旗；问号独立标记</div>
         </li>
         <li>
           <span class="guide__ic guide__ic--chord"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg></span>
-          <div id="guide-chord-desc"><b>点已翻开的数字</b>，旗数达标自动展开周围</div>
+          <div id="guide-chord-desc"><b>点数字</b>自动展开周围</div>
         </li>
         <li id="guide-multi-item" hidden>
           <span class="guide__ic guide__ic--multi">雷</span>
-          <div><b>复雷</b>：一格 1～3 雷，数字为八格雷数之和，HUD 分列三档剩余</div>
+          <div><b>复雷</b>：一格 1～3 雷，HUD 三档剩余</div>
         </li>
         <li id="guide-flag-item" hidden>
           <span class="guide__ic guide__ic--flag">旗</span>
-          <div><b>三色旗</b>：右键循环 1 / 2 / 3 颗，右下数字 = 标记雷数</div>
+          <div><b>三色旗</b>：右键循环 1/2/3 颗</div>
         </li>
         <li id="guide-zero-item" hidden>
           <span class="guide__ic guide__ic--danger">零</span>
-          <div><b>插旗 0 容错</b>：旗错即全雷爆炸判负</div>
+          <div><b>插旗 0 容错</b>：旗错即爆</div>
         </li>
         <li id="guide-speed-item" hidden>
           <span class="guide__ic guide__ic--speed">秒</span>
-          <div id="guide-speed-desc"><b>速战速决</b>：倒计时内翻开安全格重置，归零全雷爆炸</div>
+          <div id="guide-speed-desc"><b>速战速决</b>：翻安全格重置，归零全爆</div>
         </li>
         <li id="guide-hell-item" hidden>
           <span class="guide__ic guide__ic--multi">狱</span>
-          <div><b>地狱模式</b>：强制三色旗 + 零容错 + 20 秒速战</div>
+          <div><b>地狱模式</b>：三色旗 + 零容错 + 20 秒</div>
         </li>
       </ul>
       <p class="guide__note">进度自动保存，可随时返回继续</p>
@@ -347,7 +347,7 @@
       <div class="m-about">
         <b>扫雷Pro</b>
         <span>MinesweeperPro</span>
-        <span class="m-about__ver">版本 V1.1.0</span>
+        <span class="m-about__ver">版本 V1.2.0</span>
       </div>
 
       <h3 class="m-section">数据</h3>
