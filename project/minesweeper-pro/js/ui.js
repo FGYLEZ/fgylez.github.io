@@ -43,6 +43,11 @@
   var statsTab = 'easy';
   var ptr = null;
   var lastResultKey = null;
+  var devShowMines = false;   // 开发者：临时高亮所有雷
+  var devEdit = false;        // 开发者：自由编辑雷区
+  var devTapCount = 0;        // 版本号连点计数
+  var devTapTimer = null;
+  var lastMine = null;        // 上一盘雷区快照，供结算「重开」保留雷局
 
   /* ---------------- 工具 ---------------- */
   function $(id) { return document.getElementById(id); }
@@ -168,7 +173,7 @@
   }
 
   /* ---------------- 底部面板 ---------------- */
-  var sheetIds = ['sheet-stats', 'sheet-result', 'sheet-settings'];
+  var sheetIds = ['sheet-stats', 'sheet-result', 'sheet-dev', 'sheet-settings'];
   function openSheet(id) {
     sheetIds.forEach(function (sid) {
       var el = $(sid);
@@ -202,6 +207,7 @@
 
   /* ---------------- 屏幕切换 ---------------- */
   function showScreen(name) {
+    resetPointer();
     var home = $('screen-home');
     var gm = $('screen-game');
     if (name === 'game') {
@@ -348,7 +354,7 @@
       var density = (c.mines / N * 100).toFixed(1);
       var feasible = Solver.noGuessFeasible(c.rows, c.cols, c.mines);
       $('custom-hint').textContent = '共 ' + N + ' 格 · 雷占比 ' + density + '%' +
-        (feasible ? '' : ' · 密度过高，无法启用无猜模式');
+        (feasible ? '' : ' · 当前模式不支持无猜');
     }
 
     updateRangeFill(rowsEl);
@@ -396,7 +402,7 @@
       var enabled = !active || active === m.key;
       var reason = '';
       if (active && active !== m.key) reason = '当前模式不支持' + m.label;
-      else if (m.key === 'noGuess' && !noGuessOK) { enabled = false; reason = '雷密度超过 36%，无法保证无猜'; }
+      else if (m.key === 'noGuess' && !noGuessOK) { enabled = false; reason = '当前模式不支持无猜'; }
       var els = document.querySelectorAll('[data-setting="' + m.key + '"]');
       for (var j = 0; j < els.length; j++) els[j].setAttribute('aria-disabled', enabled ? 'false' : 'true');
       var sub = $(m.sub);
@@ -408,13 +414,13 @@
     var ztEls = document.querySelectorAll('[data-setting="zeroTolerance"]');
     for (var z = 0; z < ztEls.length; z++) ztEls[z].setAttribute('aria-disabled', ztBlocked ? 'true' : 'false');
     var ztSub = $('zerotolerance-sub');
-    if (ztSub && !settings.hellMode) ztSub.textContent = ztBlocked ? '复雷模式不支持 0 容错' : ZT_NORMAL;
+    if (ztSub && !settings.hellMode) ztSub.textContent = ztBlocked ? '当前模式不支持插旗 0 容错' : ZT_NORMAL;
     var mmBlocked = !!settings.zeroTolerance && !settings.hellMode;
     if (mmBlocked) {
       var mmEls = document.querySelectorAll('[data-setting="multiMine"]');
       for (var q = 0; q < mmEls.length; q++) mmEls[q].setAttribute('aria-disabled', 'true');
       var mmSub = $('multimine-sub');
-      if (mmSub) mmSub.textContent = '插旗 0 容错不支持复雷';
+      if (mmSub) mmSub.textContent = '当前模式不支持复雷';
     }
 
     // 地狱模式强制零容错 / 速战：显示为开启且禁用；复雷不属于强制项，按布局互斥显示为「不支持」
@@ -428,7 +434,7 @@
       var rsub = $(rule.sub);
       if (rsub) {
         if (forced) rsub.textContent = '地狱模式强制开启';
-        else if (rule.key === 'zeroTolerance' && ztBlocked) rsub.textContent = '复雷模式不支持 0 容错';
+        else if (rule.key === 'zeroTolerance' && ztBlocked) rsub.textContent = '当前模式不支持插旗 0 容错';
         else rsub.textContent = rule.normal;
       }
     }
@@ -455,6 +461,8 @@
       var sw = els[i].querySelector('.m-switch');
       if (sw) sw.setAttribute('aria-checked', v ? 'true' : 'false');
     }
+    var wr = $('winrate');
+    if (wr) wr.hidden = !settings.showWinRate;
     syncModeUI();
   }
 
@@ -564,8 +572,10 @@
     board.style.setProperty('--cell', size + 'px');
     board.style.setProperty('--gap', gap + 'px');
     board.style.setProperty('--cols', game.cols);
-    // 宽屏下让顶栏 / HUD / 模式栏跟随棋盘宽度居中，避免元素被拉散
-    document.documentElement.style.setProperty('--board-w', Math.round(board.getBoundingClientRect().width) + 'px');
+    // 宽屏下让顶栏 / HUD / 模式栏跟随棋盘宽度居中；用计算值避免 getBoundingClientRect 触发强制同步布局
+    var pad = Math.max(8, Math.min(14, size * 0.16));
+    var boardW = Math.round(pad * 2 + game.cols * size + (game.cols - 1) * gap);
+    document.documentElement.style.setProperty('--board-w', boardW + 'px');
   }
 
   function buildBoard() {
@@ -597,7 +607,11 @@
     var lost = game.status === 'lost';
     var won = game.status === 'won';
 
-    if (st === Game.REVEALED) {
+    // 开发者查看雷区：未翻开的雷格以醒目样式显示雷数，不触发胜负
+    if (devShowMines && st !== Game.REVEALED && game.mine[i]) {
+      cls += ' is-dev-mine' + (game.multiMine || game.mine[i] > 1 ? ' is-multi-mine' : '');
+      if (game.multiMine || game.mine[i] > 1) text = String(game.mine[i]);
+    } else if (st === Game.REVEALED) {
       cls += ' is-open';
       if (game.mine[i]) {
         cls += ' is-mine';
@@ -638,8 +652,26 @@
     for (var i = 0; i < game.N; i++) renderCell(i);
   }
 
+  /** 本局胜率：待猜格中安全格所占比例（雷数按未插旗的雷格估算） */
+  function updateWinRate() {
+    if (!game) return;
+    var revealed = 0, flags = 0;
+    for (var i = 0; i < game.N; i++) {
+      if (game.cells[i] === Game.REVEALED) revealed++;
+      else if (game.cells[i] === Game.FLAG) flags++;
+    }
+    var mineLeft = Math.max(0, game.mineCells - flags);
+    var guess = Math.max(0, game.N - revealed - flags);
+    var safe = Math.max(0, guess - mineLeft);
+    var rate = guess > 0 ? safe / guess : (game.status === 'won' ? 1 : 0);
+    var pct = Math.round(rate * 1000) / 10;
+    $('winrate-value').textContent = pct + '%';
+    $('winrate-detail').textContent = '待猜 ' + guess + ' 格 · ' + mineLeft + ' 雷';
+  }
+
   function updateHud() {
     if (!game) return;
+    updateWinRate();
     var multi = !!game.multiMine;
     $('hud-mines').hidden = multi;
     $('hud-mix').hidden = !multi;
@@ -692,15 +724,16 @@
     }, 180);
   }
 
-  function startNewGame() {
+  /** 按当前设置构造一个新 Game（尚未布雷），供「新开」与「重开」共用 */
+  function makeGameFromSettings() {
     var cfg = currentConfig();
     if (cfg.mineCells >= cfg.rows * cfg.cols) {
       toast('雷格数必须小于格子总数');
-      return;
+      return null;
     }
     var noGuess = !settings.multiMine && !settings.hellMode && settings.noGuess &&
       Solver.noGuessFeasible(cfg.rows, cfg.cols, cfg.mines);
-    game = new Game({
+    var g = new Game({
       rows: cfg.rows, cols: cfg.cols, mines: cfg.mines,
       key: cfg.key, label: cfg.label, noGuess: noGuess,
       guessMode: settings.guessMode && !noGuess && !settings.multiMine && !settings.hellMode,
@@ -713,6 +746,12 @@
       mineMix: cfg.mix,
       allowQuestion: settings.marks
     });
+    return g;
+  }
+
+  /** 进入对局页的公共收尾：绑定事件、渲染棋盘、启动计时 */
+  function enterGame(g) {
+    game = g;
     bindGame(game);
     mode = 'dig';
     syncModeUI();
@@ -720,14 +759,37 @@
     showScreen('game');
     showMask(false);
     buildBoard();
-    // 速战速决：进入对局即开始倒计时；首击布雷完成后再重置一轮
     if (game.speedMode) game.startTimer();
     Sound.play('start');
     autosave(true);
     if (!Store.guideSeen()) showGuide();
   }
 
+  function startNewGame() {
+    resetPointer();
+    devShowMines = false;
+    setDevEdit(false);
+    var g = makeGameFromSettings();
+    if (g) enterGame(g);
+  }
+
+  /** 结算「重开本局」：同配置、保留上一盘雷局，格子全部重置后直接开始 */
+  function startReplayGame() {
+    resetPointer();
+    devShowMines = false;
+    setDevEdit(false);
+    var g = makeGameFromSettings();
+    if (!g) return;
+    if (lastMine && lastMine.length === g.N) {
+      g.replayWithMines(lastMine);
+    }
+    enterGame(g);
+  }
+
   function loadSavedGame(s) {
+    resetPointer();
+    devShowMines = false;
+    setDevEdit(false);
     game = Game.fromSave(s);
     game.allowQuestion = settings.marks;
     bindGame(game);
@@ -757,6 +819,7 @@
   /* ---------------- 结算 ---------------- */
   function onWin() {
     var g = game;
+    lastMine = g.generated ? g.mine.slice() : null;
     renderAllCells();
     updateHud();
     var res = Store.recordResult({
@@ -774,6 +837,7 @@
 
   function onLose() {
     var g = game;
+    lastMine = g.generated ? g.mine.slice() : null;
     renderAllCells();
     updateHud();
     var board = $('board');
@@ -867,6 +931,15 @@
     pressedIndex = -1;
   }
 
+  /** 彻底清空指针状态：防止 pointerup 落在棋盘外导致 ptr 残留、棋盘永久无法点击 */
+  function resetPointer() {
+    if (ptr) {
+      clearTimeout(ptr.timer);
+      ptr = null;
+    }
+    clearPress();
+  }
+
   function afterMark(r) {
     if (!r) return;
     if (r.type === 'boom-all') { renderAllCells(); updateHud(); return; }
@@ -909,6 +982,7 @@
 
   function primaryAction(i) {
     if (!game || game.busy || game.isOver()) return;
+    if (devEditCell(i)) return;
     var st = game.cells[i];
     if (mode === 'dig') {
       doReveal(i);
@@ -930,10 +1004,11 @@
       if (!game || game.busy) return;
       var i = indexFromTarget(e.target);
       if (i < 0) return;
-      if (e.button === 2) { e.preventDefault(); markCycle(i); return; }
+      if (e.button === 2) { e.preventDefault(); if (devRemoveMine(i)) return; markCycle(i); return; }
       if (e.button !== 0) return;
-      if (ptr) return;
-      clearPress();
+      if (ptr) resetPointer(); // 上一次指针若意外残留，先清理，避免棋盘卡死
+      // 捕获指针：即便松手落在棋盘之外，pointerup / pointercancel 仍会派发到 board
+      try { board.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, index: i, fired: false, moved: false, timer: null };
       pressedIndex = i;
       cellEls[i].classList.add('is-pressed');
@@ -942,6 +1017,7 @@
         ptr.fired = true;
         clearPress();
         Sound.vibrate(18, settings.vibrate);
+        if (devRemoveMine(ptr.index)) return;
         markCycle(ptr.index);
       }, 360);
     });
@@ -961,6 +1037,7 @@
       var p = ptr;
       ptr = null;
       clearTimeout(p.timer);
+      try { board.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       clearPress();
       if (cancelled || p.fired || p.moved) return;
       var up = indexFromPoint(e.clientX, e.clientY);
@@ -969,6 +1046,13 @@
     }
     board.addEventListener('pointerup', function (e) { endPointer(e, false); });
     board.addEventListener('pointercancel', function (e) { endPointer(e, true); });
+    // 兜底：任何在棋盘外结束的指针都要清理 ptr，否则下次点击会被 `if (ptr) return` 吞掉
+    document.addEventListener('pointerup', function (e) {
+      if (ptr && e.pointerId === ptr.id) endPointer(e, false);
+    });
+    document.addEventListener('pointercancel', function (e) {
+      if (ptr && e.pointerId === ptr.id) endPointer(e, true);
+    });
   }
 
   function syncModeUI() {
@@ -987,6 +1071,147 @@
       sb[j].classList.toggle('is-on', parseInt(sb[j].dataset.speed, 10) === secs);
       sb[j].disabled = !!settings.hellMode;
     }
+  }
+
+  /* ---------------- 开发者模式 ---------------- */
+  function syncDevUI() {
+    var wrap = $('dev-wrap');
+    if (wrap) wrap.hidden = !settings.devMode;
+    var sw = document.querySelector('[data-setting="devMode"]');
+    if (sw) sw.setAttribute('aria-checked', settings.devMode ? 'true' : 'false');
+    var inner = sw && sw.querySelector('.m-switch');
+    if (inner) inner.setAttribute('aria-checked', settings.devMode ? 'true' : 'false');
+  }
+
+  /** 开发者「查看/隐藏雷区」按钮文案与状态同步 */
+  function syncDevPeekUI() {
+    var icon = $('dev-peek-icon');
+    var label = $('dev-peek-label');
+    var desc = $('dev-peek-desc');
+    if (icon) icon.textContent = devShowMines ? '🙈' : '👁';
+    if (label) label.textContent = devShowMines ? '隐藏雷区' : '查看雷区';
+    if (desc) desc.textContent = devShowMines ? '取消高亮，恢复普通视图' : '高亮所有雷，不影响对局';
+  }
+
+  function unlockDev() {
+    settings.devMode = true;
+    Store.saveSettings(settings);
+    syncDevUI();
+    Sound.play('record');
+    toast('开发者模式已开启', 2200);
+  }
+
+  function setDevEdit(on) {
+    devEdit = !!on;
+    // 编辑开/关与雷区显隐同步：开即显、关即隐
+    devShowMines = devEdit;
+    var t = $('dev-edit-toggle');
+    if (t) {
+      t.setAttribute('aria-checked', devEdit ? 'true' : 'false');
+      var s = t.querySelector('.m-switch');
+      if (s) s.setAttribute('aria-checked', devEdit ? 'true' : 'false');
+    }
+    var note = $('dev-note');
+    if (note) note.textContent = devEdit ? '编辑中：左键放雷，右键 / 长按移除' : '编辑会即时重算数字与剩余雷数';
+    syncDevPeekUI();
+    if (game) renderAllCells();
+  }
+
+  function openDevTools() {
+    if (!settings.devMode || !game) return;
+    if (game.isOver()) { toast('对局已结束，无法编辑'); return; }
+    // 半持久化：关闭面板再打开时保留自由编辑状态，不在这里重置
+    renderAllCells();
+    Sound.play('sheet');
+    openSheet('sheet-dev');
+  }
+
+  function devRefresh() {
+    if (!game) return;
+    syncGameTitle();
+    updateHud();
+    renderAllCells();
+  }
+
+  function bindDevUI() {
+    // 版本号连点 5 下解锁
+    var about = $('about-card');
+    if (about) {
+      about.addEventListener('click', function () {
+        if (settings.devMode) return;
+        devTapCount++;
+        clearTimeout(devTapTimer);
+        devTapTimer = setTimeout(function () { devTapCount = 0; }, 1200);
+        if (devTapCount >= 5) {
+          devTapCount = 0;
+          clearTimeout(devTapTimer);
+          unlockDev();
+        }
+      });
+    }
+    // 开发者模式开关：关闭后立即隐藏，需重新连点解锁
+    document.addEventListener('click', function (e) {
+      var sw = e.target.closest('[data-setting="devMode"]');
+      if (!sw) return;
+      if (settings.devMode) {
+        settings.devMode = false;
+        devShowMines = false;
+        setDevEdit(false);
+        Store.saveSettings(settings);
+        syncDevUI();
+        syncDevPeekUI();
+        if (game) renderAllCells();
+        toast('开发者模式已关闭');
+      }
+    });
+    $('dev-peek').addEventListener('click', function () {
+      if (!game) return;
+      if (!game.generated) { toast('先翻开一格生成雷区'); return; }
+      devShowMines = !devShowMines;
+      syncDevPeekUI();
+      renderAllCells();
+      toast(devShowMines ? '已显示雷区' : '已隐藏雷区', 900);
+    });
+    $('dev-flag').addEventListener('click', function () {
+      if (!game) return;
+      if (!game.generated) { toast('先翻开一格生成雷区'); return; }
+      var count = game.devFlagAllMines();
+      if (!count) { toast('没有需要插旗的雷'); return; }
+      devRefresh();
+      autosave(true);
+      toast('已给 ' + count + ' 颗雷插旗');
+    });
+    $('dev-reveal').addEventListener('click', function () {
+      if (!game) return;
+      if (!game.generated) { toast('先翻开一格生成雷区'); return; }
+      var count = game.devRevealAllSafe();
+      if (!count) { toast('没有已确定的雷，未执行翻格'); return; }
+      closeSheets();
+      toast(game.status === 'lost' ? '有未插旗或无效的雷，已踩雷' : '已翻开 ' + count + ' 个格子', 900);
+    });
+    $('dev-edit-toggle').addEventListener('click', function () { setDevEdit(!devEdit); });
+  }
+
+  /** 开发者自由编辑：左键点击格子循环雷数；返回 true 表示已处理，不再执行正常翻开 */
+  function devEditCell(i) {
+    if (!devEdit || !game || game.isOver()) return false;
+    game.devCycleCell(i);
+    renderCell(i);
+    syncGameTitle();
+    updateHud();
+    autosave(true);
+    return true;
+  }
+
+  /** 开发者自由编辑：右键 / 长按直接移除该格雷；返回 true 表示已处理 */
+  function devRemoveMine(i) {
+    if (!devEdit || !game || game.isOver()) return false;
+    game.devSetCellMines(i, 0);
+    renderCell(i);
+    syncGameTitle();
+    updateHud();
+    autosave(true);
+    return true;
   }
 
   /* ---------------- 新手引导 ---------------- */
@@ -1139,6 +1364,7 @@
       var sw = e.target.closest('[data-setting]');
       if (!sw) return;
       var k = sw.dataset.setting;
+      if (k === 'devMode') return; // 开发者模式开关由专用处理器负责
       if (sw.getAttribute('aria-disabled') === 'true') {
         toast('当前模式下该玩法不可更改');
         return;
@@ -1148,6 +1374,7 @@
       Sound.setEnabled(settings.sound);
       Sound.play('tap');
       syncSwitches();
+      if (k === 'showWinRate') updateWinRate();
       if (k === 'marks' && game) game.allowQuestion = settings.marks;
       if (k === 'noGuess' || k === 'guessMode' || k === 'multiMine' || k === 'hellMode' || k === 'zeroTolerance') {
         syncNoGuessUI(); syncCustomUI(); renderDifficultyList();
@@ -1264,7 +1491,12 @@
     // 对局页
     $('btn-back').addEventListener('click', leaveGame);
     $('btn-restart').addEventListener('click', askRestart);
-    $('btn-face').addEventListener('click', askRestart);
+    $('btn-face').addEventListener('click', function () {
+      // 对局结束后 emoji 始终开新局，开发者模式也不例外
+      if (game && game.isOver()) { startNewGame(); return; }
+      if (settings.devMode) openDevTools();
+      else askRestart();
+    });
 
     // 新手引导
     $('btn-guide-ok').addEventListener('click', function () {
@@ -1281,10 +1513,14 @@
       syncModeUI();
     });
 
-    // 结算面板
-    $('btn-result-again').addEventListener('click', function () {
+    // 结算面板：「重开」重新排雷，「重开本局」保留上一盘雷局
+    $('btn-result-new').addEventListener('click', function () {
       closeSheets();
       setTimeout(startNewGame, 120);
+    });
+    $('btn-result-replay').addEventListener('click', function () {
+      closeSheets();
+      setTimeout(startReplayGame, 120);
     });
     $('btn-result-home').addEventListener('click', function () {
       closeSheets();
@@ -1357,10 +1593,12 @@
     applyTheme();
     Sound.setEnabled(settings.sound);
     syncSwitches();
+    syncDevUI();
     syncCustomUI();
     renderDifficultyList();
     refreshContinue();
     bindUI();
+    bindDevUI();
     // 预热音频上下文（需用户手势）
     document.addEventListener('pointerdown', function once() {
       Sound.resume();

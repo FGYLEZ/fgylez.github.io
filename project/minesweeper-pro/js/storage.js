@@ -25,7 +25,9 @@
     speedSeconds: 20,     // 倒计时长度：10 / 20 / 30
     hellMode: false,      // 地狱模式：强制三色旗 + 零容错 + 20 秒速战
     marks: true,          // 是否启用「问号」标记
+    showWinRate: true,    // 对局页底部显示本局胜率
     theme: 'auto',        // auto | light | dark
+    devMode: false,       // 开发者模式：连点版本号解锁，解锁后可关闭
     difficulty: 'easy',
     custom: { rows: 12, cols: 12, mines: 20, single: 10, double: 5, triple: 0 }
   };

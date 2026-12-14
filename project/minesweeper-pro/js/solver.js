@@ -894,6 +894,8 @@
 
       let best = res.unknown;
       const bestMine = mine.slice();
+      // 缓存最优态的邻接表：mutate 已增量维护 adj，回退时直接恢复，避免每次全盘重算
+      const bestAdj = adj.slice();
       let stagnant = 0;
 
       for (let step = 0; step < repairs; step++) {
@@ -903,7 +905,7 @@
         if (res.solved) return { ok: true, mine: mine, done: true };
         if (res.invalid) {
           mine.set(bestMine);
-          adj = computeAdj(mine, nb);
+          adj.set(bestAdj);
           solveCtx(ctx, mine, adj, nb, start, mines, nodeCap);
           stagnant++;
           continue;
@@ -911,6 +913,7 @@
         if (res.unknown < best) {
           best = res.unknown;
           bestMine.set(mine);
+          bestAdj.set(adj);
           stagnant = 0;
           continue;
         }
@@ -920,7 +923,7 @@
           stagnant++;
         } else {
           mine.set(bestMine);
-          adj = computeAdj(mine, nb);
+          adj.set(bestAdj);
           solveCtx(ctx, mine, adj, nb, start, mines, nodeCap);
           stagnant++;
         }

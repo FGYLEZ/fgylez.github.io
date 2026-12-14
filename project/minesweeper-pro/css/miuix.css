@@ -266,6 +266,15 @@ h1, h2, h3, p { margin: 0; }
   background: linear-gradient(140deg, var(--m-primary-soft), transparent 75%), var(--m-card);
   box-shadow: var(--m-shadow-1);
   text-align: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform .12s ease, filter .12s ease;
+}
+.m-about:active {
+  transform: scale(.98);
+  filter: brightness(.94);
 }
 .m-about b { font-size: 17px; font-weight: 650; letter-spacing: .5px; }
 .m-about span { font-size: 12.5px; color: var(--m-text-2); }
@@ -539,6 +548,8 @@ h1, h2, h3, p { margin: 0; }
   padding: 10px 18px 18px;
 }
 .m-sheet__foot .m-btn { flex: 1; padding: 0 14px; font-size: 15.5px; white-space: nowrap; }
+.m-sheet__foot--result { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.m-sheet__foot--result .m-btn { width: 100%; }
 
 /* ---------------- 对话框 ---------------- */
 .m-dialog {

@@ -409,6 +409,128 @@
     return this._applyMark(i, next, style);
   };
 
+  /* ---------------- 开发者工具（不影响正常玩法） ---------------- */
+  /** 根据当前 mine 重算雷颗数、三档分布与雷格数，供开发者改雷后保持统计一致 */
+  Game.prototype.devResyncStats = function () {
+    var single = 0, double = 0, triple = 0, cells = 0, units = 0;
+    for (var i = 0; i < this.N; i++) {
+      var v = this.mine[i];
+      if (v === 1) single++;
+      else if (v === 2) double++;
+      else if (v === 3) triple++;
+      if (v) { cells++; units += v; }
+    }
+    this.mineMix = { single: single, double: double, triple: triple };
+    this.mineCells = cells;
+    this.mines = units;
+  };
+
+  /** 把整盘雷替换为给定数组（值 0-3），重算邻接与统计；供开发者查看/排雷/编辑使用 */
+  Game.prototype.devApplyMines = function (next) {
+    if (this.isOver()) return false;
+    if (!next || next.length !== this.N) return false;
+    for (var i = 0; i < this.N; i++) this.mine[i] = Math.max(0, Math.min(3, next[i] | 0));
+    this.adj = Solver.computeAdj(this.mine, this.nb);
+    this.devResyncStats();
+    if (!this.generated) {
+      // 未首击也要让开发者改动立即生效
+      this.generated = true;
+      this.status = 'playing';
+      this.startIndex = -1;
+    }
+    return true;
+  };
+
+  /** 直接设置单格雷数，供开发者左键放雷 / 右键移除共用 */
+  Game.prototype.devSetCellMines = function (i, value) {
+    if (this.isOver()) return false;
+    if (i < 0 || i >= this.N) return false;
+    var max = this.multiMine ? 3 : 1;
+    var v = Math.max(0, Math.min(max, value | 0));
+    if (this.mine[i] === v) return false;
+    var next = this.mine.slice();
+    next[i] = v;
+    return this.devApplyMines(next);
+  };
+
+  /** 切换单格雷数：0→1→2→3→0（经典模式仅 0→1→0） */
+  Game.prototype.devCycleCell = function (i) {
+    if (this.isOver()) return false;
+    if (i < 0 || i >= this.N) return false;
+    var max = this.multiMine ? 3 : 1;
+    return this.devSetCellMines(i, (this.mine[i] + 1) % (max + 1));
+  };
+
+  /** 开发者：给所有未翻开的雷格插旗，三色旗按实际雷数标记；返回插旗数量 */
+  Game.prototype.devFlagAllMines = function () {
+    if (this.isOver() || !this.generated) return 0;
+    var count = 0;
+    for (var i = 0; i < this.N; i++) {
+      if (!this.mine[i] || this.cells[i] === REVEALED) continue;
+      this.cells[i] = FLAG;
+      this.flagMarks[i] = Math.max(1, Math.min(3, this.mine[i]));
+      count++;
+    }
+    return count;
+  };
+
+  /**
+   * 开发者：以「已插旗且判定有效」的格子为雷，翻开其余所有格子。
+   * 场上没有有效插旗时不做任何动作；否则未插旗的雷、样式不符的旗都会被视为待翻开格并可能判负。
+   * 返回本次翻开的格数（含踩雷格）。
+   */
+  Game.prototype.devRevealAllSafe = function () {
+    if (this.isOver() || !this.generated) return 0;
+    var protectedCells = [], validFlags = 0;
+    for (var k = 0; k < this.N; k++) {
+      protectedCells[k] = this.cells[k] === FLAG && !this.isFlagWrong(k);
+      if (protectedCells[k]) validFlags++;
+    }
+    // 没有任何已确定的雷时不动作，避免把未插旗的雷直接翻开
+    if (validFlags === 0) return 0;
+    var opened = 0, boom = -1;
+    for (var i = 0; i < this.N; i++) {
+      if (protectedCells[i] || this.cells[i] === REVEALED) continue;
+      this.cells[i] = REVEALED;
+      this.flagMarks[i] = 0;
+      opened++;
+      if (this.mine[i]) {
+        if (boom < 0) boom = i;
+      } else {
+        this.revealedSafe++;
+      }
+    }
+    if (opened === 0) return 0;
+    if (boom >= 0) {
+      this.boomIndex = boom;
+      this.status = 'lost';
+      this.stopTimer();
+      this.emit('lost', { index: boom });
+      return opened;
+    }
+    if (this.speedMode) this.resetCountdown();
+    if (this._checkWin()) this.emit('won', {});
+    return opened;
+  };
+
+  /** 保留上一盘雷局重开：原样套用雷区，重置所有格子状态后直接进入可玩状态 */
+  Game.prototype.replayWithMines = function (mineArr) {
+    this.stopTimer();
+    this.cells.fill(HIDDEN);
+    this.flagMarks.fill(0);
+    this.revealedSafe = 0;
+    this.boomIndex = -1;
+    this.startIndex = -1;
+    this.elapsed = 0;
+    this.status = 'ready';
+    this.generated = false;
+    this.allBoom = false;
+    this.deadline = 0;
+    if (mineArr && mineArr.length === this.N) {
+      this.devApplyMines(mineArr);
+    }
+  };
+
   /* ---------------- 存档 ---------------- */
   Game.prototype.serialize = function () {
     var mine = '';

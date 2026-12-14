@@ -215,6 +215,11 @@
     </div>
 
     <footer class="game-bar">
+      <div class="winrate" id="winrate" title="按剩余雷数与待猜格数估算：待猜格中安全格所占比例">
+        <span class="winrate__label">胜率</span>
+        <b class="winrate__value" id="winrate-value">--</b>
+        <small class="winrate__detail" id="winrate-detail">待猜 -- 格 · -- 雷</small>
+      </div>
       <div class="mode-bar" id="mode-seg">
         <button class="mode-btn is-on" data-mode="dig">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5l4 4M4 20l1.2-4.6L15.6 5a2.1 2.1 0 0 1 3 3L8.6 18.8z"/></svg>
@@ -298,11 +303,53 @@
     <div class="m-sheet__handle"></div>
     <div class="m-sheet__body">
       <div class="result" id="result-box"></div>
+      <p class="result-hint">重开重新排雷 · 重开本局沿用本局雷区</p>
     </div>
-    <div class="m-sheet__foot">
+    <div class="m-sheet__foot m-sheet__foot--result">
       <button class="m-btn m-btn--ghost" id="btn-result-home">主页</button>
       <button class="m-btn m-btn--ghost" id="btn-result-rank">排行</button>
-      <button class="m-btn m-btn--primary" id="btn-result-again">再来一局</button>
+      <button class="m-btn m-btn--ghost" id="btn-result-new">重开</button>
+      <button class="m-btn m-btn--primary" id="btn-result-replay">重开本局</button>
+    </div>
+  </div>
+
+  <!-- ======================= 开发者面板 ======================= -->
+  <div class="m-sheet" id="sheet-dev" hidden>
+    <div class="m-sheet__handle"></div>
+    <div class="m-sheet__head">
+      <h2>雷区工具 <small class="m-sheet__en">DEV</small></h2>
+      <button class="m-iconbtn" data-close aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="m-sheet__body">
+      <div class="dev-grid">
+        <button class="dev-tool" id="dev-peek">
+          <span class="dev-tool__ic" id="dev-peek-icon">👁</span>
+          <b id="dev-peek-label">查看雷区</b>
+          <small id="dev-peek-desc">高亮所有雷，不影响对局</small>
+        </button>
+        <button class="dev-tool" id="dev-flag">
+          <span class="dev-tool__ic">🚩</span>
+          <b>一键插旗</b>
+          <small>给所有雷插上旗帜</small>
+        </button>
+        <button class="dev-tool dev-tool--wide" id="dev-reveal">
+          <span class="dev-tool__ic">✨</span>
+          <b>一键翻开安全格</b>
+          <small>按有效插旗翻开其余格，漏旗会踩雷</small>
+        </button>
+      </div>
+      <div class="m-card dev-edit-card">
+        <button class="m-item m-item--press" role="switch" id="dev-edit-toggle" aria-checked="false">
+          <div class="m-item__main">
+            <div class="m-item__title">自由编辑</div>
+            <div class="m-item__sub">左键放雷 0→1→2→3，右键 / 长按移除</div>
+          </div>
+          <span class="m-switch" aria-checked="false"></span>
+        </button>
+      </div>
+      <p class="dev-note" id="dev-note">编辑会即时重算数字与剩余雷数</p>
     </div>
   </div>
 
@@ -310,7 +357,7 @@
   <div class="m-sheet" id="sheet-settings" hidden>
     <div class="m-sheet__handle"></div>
     <div class="m-sheet__head">
-      <h2>设置 <small class="m-sheet__en">MinesweeperPro</small></h2>
+      <h2>设置 <small class="m-sheet__en">Settings</small></h2>
       <button class="m-iconbtn" data-close aria-label="关闭">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
@@ -342,12 +389,32 @@
           </div>
           <span class="m-switch" aria-checked="true"></span>
         </button>
+        <button class="m-item m-item--press" role="switch" data-setting="showWinRate" aria-checked="true">
+          <div class="m-item__main">
+            <div class="m-item__title">显示胜率</div>
+            <div class="m-item__sub">对局页底部显示本局胜率</div>
+          </div>
+          <span class="m-switch" aria-checked="true"></span>
+        </button>
       </div>
 
-      <div class="m-about">
+      <div class="m-about" id="about-card">
         <b>扫雷Pro</b>
         <span>MinesweeperPro</span>
-        <span class="m-about__ver">版本 V1.2.0</span>
+        <span class="m-about__ver">版本 V1.3.0</span>
+      </div>
+
+      <div id="dev-wrap" hidden>
+        <h3 class="m-section">开发者</h3>
+        <div class="m-card">
+          <button class="m-item m-item--press" role="switch" data-setting="devMode" aria-checked="false">
+            <div class="m-item__main">
+              <div class="m-item__title">开发者模式</div>
+              <div class="m-item__sub">对局中点脸打开雷区工具</div>
+            </div>
+            <span class="m-switch" aria-checked="false"></span>
+          </button>
+        </div>
       </div>
 
       <h3 class="m-section">数据</h3>
