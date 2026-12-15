@@ -350,7 +350,7 @@
    * @returns {ctx.res} {solved, invalid, state, unknown, rounds}
    *   注意：state 是 ctx 内部缓冲，下一次 solveCtx 会覆盖它
    */
-  function solveCtx(ctx, mine, adj, nb, start, totalMines, nodeCap) {
+  function solveCtx(ctx, mine, adj, nb, start, totalMines, nodeCap, init) {
     const N = ctx.N;
     const state = ctx.state;
     const stack = ctx.stack;
@@ -366,9 +366,20 @@
     let sp = 0;
     let invalid = false;
 
-    if (mine[start]) { res.invalid = true; return res; }
-    state[start] = 1; unknown--;
-    if (adj[start] === 0) stack[sp++] = start;
+    if (init && init.state) {
+      // 从给定局面继续推理：1=已知安全，2=已知雷，-1 的 adj 表示该格数字未知
+      for (let i = 0; i < N; i++) {
+        const v = init.state[i];
+        if (v !== 1 && v !== 2) continue;
+        state[i] = v; unknown--;
+        if (v === 2) knownMines++;
+        else if (adj[i] === 0) stack[sp++] = i;
+      }
+    } else {
+      if (mine[start]) { res.invalid = true; return res; }
+      state[start] = 1; unknown--;
+      if (adj[start] === 0) stack[sp++] = start;
+    }
 
     function flush() {
       while (sp > 0) {
@@ -411,7 +422,7 @@
       ccLen.fill(0);
       let nCons = 0, pos = 0;
       for (let i = 0; i < N; i++) {
-        if (state[i] !== 1 || adj[i] === 0) continue;
+        if (state[i] !== 1 || adj[i] < 0) continue;
         const list = nb[i];
         let m = 0;
         const base = pos;
@@ -692,6 +703,30 @@
     };
   }
 
+  /**
+   * 从玩家可见信息继续推理，供单局胜率估算使用。
+   * state: 0=未知，1=已翻开/已确定安全，2=已插旗/已确定雷
+   * adj:   完整邻接数字；求解器只在格子被推定为安全后才读取其数字
+   */
+  function analyzeVisible(o) {
+    const rows = o.rows, cols = o.cols;
+    const ctx = createCtx(rows, cols);
+    const nb = o.nb || neighborsOf(rows, cols);
+    const r = solveCtx(ctx, o.mine, o.adj, nb, -1, o.totalMines, o.nodeCap || 12000, { state: o.state });
+    let knownMines = 0, knownSafe = 0;
+    for (let i = 0; i < ctx.N; i++) {
+      if (r.state[i] === 2) knownMines++;
+      else if (r.state[i] === 1) knownSafe++;
+    }
+    return {
+      solved: r.solved,
+      invalid: r.invalid,
+      unknown: r.unknown,
+      knownSafe: knownSafe,
+      knownMines: knownMines
+    };
+  }
+
   /* ============================================================
    * 生成器
    * ============================================================ */
@@ -894,8 +929,11 @@
 
       let best = res.unknown;
       const bestMine = mine.slice();
-      // 缓存最优态的邻接表：mutate 已增量维护 adj，回退时直接恢复，避免每次全盘重算
+      // 缓存最优态：邻接表由 mutate 增量维护，求解状态/前沿一并快照，
+      // 回退时直接还原数组，省掉每次回退全盘重跑 solveCtx
       const bestAdj = adj.slice();
+      const bestState = ctx.state.slice();
+      const bestFront = ctx.inFront.slice();
       let stagnant = 0;
 
       for (let step = 0; step < repairs; step++) {
@@ -906,7 +944,8 @@
         if (res.invalid) {
           mine.set(bestMine);
           adj.set(bestAdj);
-          solveCtx(ctx, mine, adj, nb, start, mines, nodeCap);
+          ctx.state.set(bestState);
+          ctx.inFront.set(bestFront);
           stagnant++;
           continue;
         }
@@ -914,6 +953,8 @@
           best = res.unknown;
           bestMine.set(mine);
           bestAdj.set(adj);
+          bestState.set(ctx.state);
+          bestFront.set(ctx.inFront);
           stagnant = 0;
           continue;
         }
@@ -924,7 +965,8 @@
         } else {
           mine.set(bestMine);
           adj.set(bestAdj);
-          solveCtx(ctx, mine, adj, nb, start, mines, nodeCap);
+          ctx.state.set(bestState);
+          ctx.inFront.set(bestFront);
           stagnant++;
         }
       }
@@ -1298,6 +1340,7 @@
     mulberry32: mulberry32,
     createCtx: createCtx,
     solve: solve,
+    analyzeVisible: analyzeVisible,
     placeRandom: placeRandom,
     buildZone: buildZone,
     noGuessFeasible: noGuessFeasible,

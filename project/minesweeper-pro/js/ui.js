@@ -8,6 +8,7 @@
   var Sound = window.MSSound;
   var Game = window.MSGame;
   var Solver = window.MSSolver;
+  var MineFile = window.MSMineFile;
 
   var MAX_ROWS = 24;
   var MAX_COLS = 30;
@@ -48,6 +49,7 @@
   var devTapCount = 0;        // 版本号连点计数
   var devTapTimer = null;
   var lastMine = null;        // 上一盘雷区快照，供结算「重开」保留雷局
+  var lastBoard = null;       // 上一盘雷区（含尺寸），供 .mf 保存使用
 
   /* ---------------- 工具 ---------------- */
   function $(id) { return document.getElementById(id); }
@@ -652,21 +654,77 @@
     for (var i = 0; i < game.N; i++) renderCell(i);
   }
 
-  /** 本局胜率：待猜格中安全格所占比例（雷数按未插旗的雷格估算） */
+  /** 本局胜率：先消去逻辑可推格，只对真正需要猜的格子估算存活概率 */
+  function setWinRate(rate, guess, mines, suffix) {
+    $('winrate-value').textContent = Math.round(rate * 1000) / 10 + '%';
+    $('winrate-detail').textContent = suffix || ('待猜 ' + guess + ' 格 · ' + mines + ' 雷');
+  }
+
+  /** 有效旗：确实压在雷格上，且三色旗样式与雷数一致 */
+  function validFlagAt(i) {
+    return game.cells[i] === Game.FLAG && !game.isFlagWrong(i);
+  }
+
   function updateWinRate() {
     if (!game) return;
-    var revealed = 0, flags = 0;
+    var box = $('winrate');
+    if (box && box.hidden) return; // 关闭显示时不做全盘统计
+
+    if (!game.generated) { setWinRate(1, 0, 0, '首击安全 · ' + game.mines + ' 雷'); return; }
+    if (game.status === 'won') { setWinRate(1, 0, 0, '本局已获胜'); return; }
+    if (game.status === 'lost') { setWinRate(0, 0, 0, '本局已结束'); return; }
+
+    var revealed = 0, validFlags = 0;
+    var flagMix = { single: 0, double: 0, triple: 0 };
     for (var i = 0; i < game.N; i++) {
       if (game.cells[i] === Game.REVEALED) revealed++;
-      else if (game.cells[i] === Game.FLAG) flags++;
+      if (!validFlagAt(i)) continue;
+      validFlags++;
+      var w = game.flagMarks[i];
+      if (w === 1) flagMix.single++;
+      else if (w === 2) flagMix.double++;
+      else if (w === 3) flagMix.triple++;
     }
-    var mineLeft = Math.max(0, game.mineCells - flags);
-    var guess = Math.max(0, game.N - revealed - flags);
+
+    var guess, mineLeft, suffix;
+    var analyzed = false;
+
+    if (game.multiMine) {
+      // 复雷以「雷格」为单位：三档剩余按 mineMix 减去有效旗，无效旗退回待猜
+      var mix = game.mineMix || {};
+      mineLeft = Math.max(0, (mix.single || 0) - flagMix.single) +
+        Math.max(0, (mix.double || 0) - flagMix.double) +
+        Math.max(0, (mix.triple || 0) - flagMix.triple);
+      guess = Math.max(0, game.N - revealed - validFlags);
+      suffix = '待猜 ' + guess + ' 格 · ' + mineLeft + ' 雷格';
+      analyzed = true;
+    } else {
+      var state = new Uint8Array(game.N);
+      for (var k = 0; k < game.N; k++) {
+        if (game.cells[k] === Game.REVEALED) state[k] = 1;
+        else if (validFlagAt(k)) state[k] = 2;
+      }
+      // 求解器只在格子被推定为安全时才读取其数字，等价于玩家逐步翻开的可见信息
+      var r = Solver.analyzeVisible({
+        rows: game.rows, cols: game.cols, mine: game.mine, adj: game.adj,
+        state: state, totalMines: game.mines, nb: game.nb, nodeCap: 8000
+      });
+      if (!r.invalid) {
+        guess = r.unknown;
+        mineLeft = Math.max(0, game.mines - r.knownMines);
+        // 求解器未完全求解时仍可能有雷藏在待猜格里，不能因已找到全部雷就报 100%
+        if (guess > 0 && !r.solved) mineLeft = Math.max(1, mineLeft);
+        analyzed = true;
+      }
+    }
+
+    if (!analyzed) {
+      guess = Math.max(0, game.N - revealed - validFlags);
+      mineLeft = Math.max(0, game.mines - validFlags);
+    }
+
     var safe = Math.max(0, guess - mineLeft);
-    var rate = guess > 0 ? safe / guess : (game.status === 'won' ? 1 : 0);
-    var pct = Math.round(rate * 1000) / 10;
-    $('winrate-value').textContent = pct + '%';
-    $('winrate-detail').textContent = '待猜 ' + guess + ' 格 · ' + mineLeft + ' 雷';
+    setWinRate(guess > 0 ? safe / guess : 1, guess, mineLeft, suffix);
   }
 
   function updateHud() {
@@ -759,7 +817,8 @@
     showScreen('game');
     showMask(false);
     buildBoard();
-    if (game.speedMode) game.startTimer();
+    // 重开本局带着已布雷状态进入，计时器不能等首击才启动
+    if (game.speedMode || game.generated) game.startTimer();
     Sound.play('start');
     autosave(true);
     if (!Store.guideSeen()) showGuide();
@@ -784,6 +843,113 @@
       g.replayWithMines(lastMine);
     }
     enterGame(g);
+  }
+
+  /* ---------------- 雷区文件（.mf） ---------------- */
+  function currentMineSource() {
+    if (game && game.generated) return { rows: game.rows, cols: game.cols, mine: game.mine };
+    var s = Store.loadSave();
+    if (s && s.generated && typeof s.mine === 'string' && s.mine.length === s.rows * s.cols) {
+      var arr = new Uint8Array(s.mine.length);
+      for (var i = 0; i < arr.length; i++) arr[i] = +s.mine[i];
+      return { rows: s.rows, cols: s.cols, mine: arr };
+    }
+    return lastBoard;
+  }
+
+  function saveMineFile() {
+    var src = currentMineSource();
+    if (!src) { toast('当前没有可保存的雷区'); return; }
+    try {
+      var text = MineFile.serialize(src.rows, src.cols, src.mine);
+      var cells = 0, multi = false;
+      for (var i = 0; i < src.mine.length; i++) {
+        if (src.mine[i]) cells++;
+        if (src.mine[i] > 1) multi = true;
+      }
+      MineFile.download(text, MineFile.filename(src.rows, src.cols, cells, multi));
+      toast('已保存雷区文件（.mf）');
+    } catch (e) {
+      toast(e && e.message ? e.message : '保存失败');
+    }
+  }
+
+  function startImportedGame(data) {
+    var multi = data.mix.double > 0 || data.mix.triple > 0;
+    settings.noGuess = false;
+    settings.guessMode = false;
+    settings.hellMode = false;
+    settings.multiMine = multi;
+    if (multi) settings.zeroTolerance = false;
+    Store.saveSettings(settings);
+    syncNoGuessUI();
+    syncCustomUI();
+    syncSwitches();
+    renderDifficultyList();
+
+    var g = new Game({
+      rows: data.rows, cols: data.cols, mines: data.mines,
+      key: 'imported', label: '导入雷区', noGuess: false, guessMode: false,
+      multiMine: multi, hellMode: false, flagStyles: multi,
+      zeroTolerance: multi ? false : !!settings.zeroTolerance,
+      speedMode: !!settings.speedMode, speedSeconds: settings.speedSeconds,
+      mineMix: data.mix, allowQuestion: settings.marks
+    });
+    g.replayWithMines(data.mine);
+    lastMine = data.mine.slice();
+    lastBoard = { rows: data.rows, cols: data.cols, mine: data.mine.slice() };
+    resetPointer();
+    devShowMines = false;
+    setDevEdit(false);
+    enterGame(g);
+    toast('已导入 ' + data.rows + '×' + data.cols + ' 雷区', 1600);
+  }
+
+  function importMineFile(file) {
+    if (!file) return;
+    if (!/\.mf$/i.test(file.name)) { toast('请选择 .mf 雷区文件'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      try { startImportedGame(MineFile.parse(String(reader.result))); }
+      catch (e) { toast(e && e.message ? e.message : '导入失败'); }
+    };
+    reader.onerror = function () { toast('读取文件失败'); };
+    reader.readAsText(file);
+  }
+
+  /** 全窗口拖放导入：仅在拖入文件时显示投放层，用计数避免子元素进出闪烁 */
+  function bindMineDrop() {
+    var overlay = $('drop-overlay');
+    if (!overlay) return;
+    var depth = 0;
+    function isFileDrag(e) {
+      var types = e.dataTransfer && e.dataTransfer.types;
+      return types && Array.prototype.indexOf.call(types, 'Files') >= 0;
+    }
+    document.addEventListener('dragenter', function (e) {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      depth++;
+      overlay.hidden = false;
+    });
+    document.addEventListener('dragover', function (e) {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    });
+    document.addEventListener('dragleave', function (e) {
+      if (!isFileDrag(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) overlay.hidden = true;
+    });
+    document.addEventListener('drop', function (e) {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      depth = 0;
+      overlay.hidden = true;
+      var files = e.dataTransfer.files;
+      if (files && files.length) importMineFile(files[0]);
+    });
   }
 
   function loadSavedGame(s) {
@@ -820,6 +986,7 @@
   function onWin() {
     var g = game;
     lastMine = g.generated ? g.mine.slice() : null;
+    lastBoard = g.generated ? { rows: g.rows, cols: g.cols, mine: g.mine.slice() } : null;
     renderAllCells();
     updateHud();
     var res = Store.recordResult({
@@ -838,6 +1005,7 @@
   function onLose() {
     var g = game;
     lastMine = g.generated ? g.mine.slice() : null;
+    lastBoard = g.generated ? { rows: g.rows, cols: g.cols, mine: g.mine.slice() } : null;
     renderAllCells();
     updateHud();
     var board = $('board');
@@ -1395,6 +1563,13 @@
 
     // 开始 / 继续 / 放弃
     $('btn-start').addEventListener('click', startNewGame);
+    $('btn-import-mine').addEventListener('click', function () { $('file-mine').click(); });
+    $('file-mine').addEventListener('change', function (e) {
+      importMineFile(e.target.files && e.target.files[0]);
+      e.target.value = '';
+    });
+    $('btn-save-mine').addEventListener('click', saveMineFile);
+    $('btn-save-mine-home').addEventListener('click', saveMineFile);
     $('btn-continue').addEventListener('click', function () {
       var s = Store.loadSave();
       if (!s) { refreshContinue(); return; }
@@ -1599,6 +1774,7 @@
     refreshContinue();
     bindUI();
     bindDevUI();
+    bindMineDrop();
     // 预热音频上下文（需用户手势）
     document.addEventListener('pointerdown', function once() {
       Sound.resume();

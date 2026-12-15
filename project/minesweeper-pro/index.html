@@ -19,6 +19,12 @@
         <h1>扫雷Pro</h1>
       </div>
       <div class="m-topbar__actions">
+        <button class="m-iconbtn" id="btn-import-mine" aria-label="导入雷区" title="导入 .mf 雷区（可拖放）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+        </button>
+        <button class="m-iconbtn" id="btn-save-mine-home" aria-label="保存雷区" title="保存雷区为 .mf 文件">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+        </button>
         <button class="m-iconbtn" id="btn-stats" aria-label="统计与排行" title="统计与排行">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>
         </button>
@@ -165,6 +171,7 @@
         <span class="m-btn__main">开始游戏</span>
         <span class="m-btn__sub" id="start-sub">简单 · 10×10 · 15 雷</span>
       </button>
+      <input type="file" id="file-mine" accept=".mf,application/json" hidden>
     </footer>
   </section>
 
@@ -179,6 +186,9 @@
         <h2><span id="game-title">简单</span><span class="m-chip" id="game-chip" hidden>无猜</span><span class="m-chip m-chip--danger m-chip--xs" id="game-extra" hidden></span></h2>
         <p id="game-sub">9×9 · 10 雷</p>
       </div>
+      <button class="m-iconbtn" id="btn-save-mine" aria-label="保存雷区" title="保存雷区为 .mf 文件">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 20h16"/></svg>
+      </button>
       <button class="m-textbtn" id="btn-restart" aria-label="重新开始">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>
         <span>重开</span>
@@ -401,7 +411,7 @@
       <div class="m-about" id="about-card">
         <b>扫雷Pro</b>
         <span>MinesweeperPro</span>
-        <span class="m-about__ver">版本 V1.3.0</span>
+        <span class="m-about__ver">版本 V1.3.1</span>
       </div>
 
       <div id="dev-wrap" hidden>
@@ -444,6 +454,14 @@
     </div>
   </div>
 
+  <div class="drop-overlay" id="drop-overlay" hidden>
+    <div class="drop-overlay__box">
+      <div class="drop-overlay__ic">⬇</div>
+      <b>松开导入雷区</b>
+      <span>支持 .mf 文件 · 含复雷与雷区尺寸</span>
+    </div>
+  </div>
+
   <div class="m-toasts" id="toasts"></div>
 </div>
 
@@ -451,6 +469,7 @@
 <script src="js/storage.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/game.js"></script>
+<script src="js/minefile.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
 </body>
