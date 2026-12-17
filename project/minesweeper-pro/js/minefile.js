@@ -52,10 +52,11 @@
 
   function parse(text) {
     var o;
-    try { o = JSON.parse(text); } catch (e) { fail('文件不是有效的 .mf JSON'); }
+    try { o = JSON.parse(text); } catch (e) { fail('文件不是有效的雷区 JSON'); }
     if (!o || typeof o !== 'object') fail('雷区文件内容无效');
-    if (o.format !== FORMAT) fail('不是扫雷雷区文件（.mf）');
-    if (o.version !== VERSION) fail('不支持的 .mf 版本：' + o.version);
+    // .mf 为带标识的专用格式；.json 允许省略 format/version 的简洁写法
+    if (o.format && o.format !== FORMAT) fail('不是扫雷雷区文件（.mf / .json）');
+    if (o.format && o.version != null && o.version !== VERSION) fail('不支持的雷区版本：' + o.version);
     var rows = parseInt(o.rows, 10), cols = parseInt(o.cols, 10);
     if (!(rows >= 1 && rows <= MAX_ROWS) || !(cols >= 1 && cols <= MAX_COLS)) fail('雷区尺寸超出支持范围');
     var n = rows * cols;
@@ -80,8 +81,17 @@
     return { rows: rows, cols: cols, mine: mine, mix: mix, mines: units, mineCells: cells };
   }
 
+  /** 本地时间 YYMMDD-HHmm，用于所有导出文件命名 */
+  function stamp(d) {
+    d = d || new Date();
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return String(d.getFullYear()).slice(2) + p(d.getMonth() + 1) + p(d.getDate()) +
+      '-' + p(d.getHours()) + p(d.getMinutes());
+  }
+
   function filename(rows, cols, cells, multi) {
-    return 'minefield-' + rows + 'x' + cols + '-' + cells + (multi ? '-multi' : '') + '.mf';
+    var base = 'minefield-' + rows + 'x' + cols + '-' + (cells || 0) + (multi ? '-multi' : '');
+    return base + '-' + stamp() + '.mf';
   }
 
   function download(text, name) {
@@ -103,6 +113,7 @@
     serialize: serialize,
     parse: parse,
     filename: filename,
+    stamp: stamp,
     download: download
   };
 })(typeof window !== 'undefined' ? window : this);

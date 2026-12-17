@@ -126,6 +126,20 @@
               </div>
               <span class="m-switch" aria-checked="false"></span>
             </button>
+            <button class="m-item m-item--press" role="switch" data-setting="autoFlag" aria-checked="false">
+              <div class="m-item__main">
+                <div class="m-item__title">自动插旗</div>
+                <div class="m-item__sub" id="autoflag-sub">翻开安全格后自动标记可推出的雷</div>
+              </div>
+              <span class="m-switch" aria-checked="false"></span>
+            </button>
+            <button class="m-item m-item--press" role="switch" data-setting="infiniteMode" aria-checked="false">
+              <div class="m-item__main">
+                <div class="m-item__title">闯关模式</div>
+                <div class="m-item__sub" id="infinitemode-sub">逐关增雷，最多 999 关</div>
+              </div>
+              <span class="m-switch" aria-checked="false"></span>
+            </button>
             <button class="m-item m-item--press" role="switch" data-setting="speedMode" aria-checked="false">
               <div class="m-item__main">
                 <div class="m-item__title">速战速决</div>
@@ -171,7 +185,8 @@
         <span class="m-btn__main">开始游戏</span>
         <span class="m-btn__sub" id="start-sub">简单 · 10×10 · 15 雷</span>
       </button>
-      <input type="file" id="file-mine" accept=".mf,application/json" hidden>
+      <input type="file" id="file-mine" accept=".mf,.json,.txt,application/json,text/plain" hidden>
+      <input type="file" id="file-stats" accept=".srd,.txt,text/plain" hidden>
     </footer>
   </section>
 
@@ -186,12 +201,10 @@
         <h2><span id="game-title">简单</span><span class="m-chip" id="game-chip" hidden>无猜</span><span class="m-chip m-chip--danger m-chip--xs" id="game-extra" hidden></span></h2>
         <p id="game-sub">9×9 · 10 雷</p>
       </div>
-      <button class="m-iconbtn" id="btn-save-mine" aria-label="保存雷区" title="保存雷区为 .mf 文件">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 20h16"/></svg>
-      </button>
       <button class="m-textbtn" id="btn-restart" aria-label="重新开始">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>
-        <span>重开</span>
+        <svg id="btn-restart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>
+        <svg id="btn-next-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M5 6v12"/><path d="M9 12h10"/><path d="M14 7l5 5-5 5"/></svg>
+        <span id="btn-restart-label">重开</span>
       </button>
     </header>
 
@@ -298,6 +311,12 @@
     <div class="m-sheet__handle"></div>
     <div class="m-sheet__head">
       <h2>统计与排行</h2>
+      <button class="m-iconbtn" id="btn-import-stats" aria-label="导入统计数据" title="导入统计数据 (.srd)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+      </button>
+      <button class="m-iconbtn" id="btn-export-stats" aria-label="导出统计数据" title="导出统计数据 (.srd)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+      </button>
       <button class="m-iconbtn" data-close aria-label="关闭">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
@@ -313,13 +332,15 @@
     <div class="m-sheet__handle"></div>
     <div class="m-sheet__body">
       <div class="result" id="result-box"></div>
-      <p class="result-hint">重开重新排雷 · 重开本局沿用本局雷区</p>
+      <p class="result-hint" id="result-hint">重开重新排雷 · 重开本局沿用本局雷区</p>
     </div>
     <div class="m-sheet__foot m-sheet__foot--result">
       <button class="m-btn m-btn--ghost" id="btn-result-home">主页</button>
       <button class="m-btn m-btn--ghost" id="btn-result-rank">排行</button>
       <button class="m-btn m-btn--ghost" id="btn-result-new">重开</button>
       <button class="m-btn m-btn--primary" id="btn-result-replay">重开本局</button>
+      <button class="m-btn m-btn--primary" id="btn-result-next" hidden>下一关</button>
+      <button class="m-btn m-btn--primary" id="btn-result-settle" hidden>结算</button>
     </div>
   </div>
 
@@ -349,6 +370,19 @@
           <b>一键翻开安全格</b>
           <small>按有效插旗翻开其余格，漏旗会踩雷</small>
         </button>
+      </div>
+      <div class="m-card dev-challenge" id="dev-challenge" hidden>
+        <div class="m-item__title">闯关跳关</div>
+        <div class="m-item__sub">仅在闯关模式进行中可用</div>
+        <div class="dev-level-input-row">
+          <label for="dev-level-input">目标关卡 1-999</label>
+          <input class="dev-level-input" id="dev-level-input" type="number" min="1" max="999" placeholder="例如 5">
+        </div>
+        <div class="dev-level-row">
+          <button class="m-btn m-btn--ghost m-btn--sm" id="dev-level-prev">上一关</button>
+          <button class="m-btn m-btn--primary m-btn--sm" id="dev-level-go">跳转</button>
+          <button class="m-btn m-btn--ghost m-btn--sm" id="dev-level-next">下一关</button>
+        </div>
       </div>
       <div class="m-card dev-edit-card">
         <button class="m-item m-item--press" role="switch" id="dev-edit-toggle" aria-checked="false">
@@ -411,7 +445,7 @@
       <div class="m-about" id="about-card">
         <b>扫雷Pro</b>
         <span>MinesweeperPro</span>
-        <span class="m-about__ver">版本 V1.3.1</span>
+        <span class="m-about__ver">版本 V1.4.0</span>
       </div>
 
       <div id="dev-wrap" hidden>
@@ -442,6 +476,25 @@
     </div>
   </div>
 
+  <!-- ======================= 删除记录 ======================= -->
+  <div class="m-sheet" id="sheet-delete" hidden>
+    <div class="m-sheet__handle"></div>
+    <div class="m-sheet__head">
+      <h2>删除游戏记录 <small class="m-sheet__en">RECORDS</small></h2>
+      <button class="m-iconbtn" data-close aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="m-sheet__body">
+      <p class="delete-tip">勾选需要删除的记录，删除后不可恢复。</p>
+      <div id="delete-list" class="delete-list"></div>
+    </div>
+    <div class="m-sheet__foot">
+      <button class="m-btn m-btn--ghost" id="btn-delete-cancel">取消</button>
+      <button class="m-btn m-btn--danger" id="btn-delete-confirm">删除所选</button>
+    </div>
+  </div>
+
   <!-- ======================= 确认对话框 ======================= -->
   <div class="m-dialog" id="dialog" hidden>
     <div class="m-dialog__box">
@@ -449,6 +502,7 @@
       <p id="dialog-text"></p>
       <div class="m-dialog__actions">
         <button class="m-btn m-btn--ghost m-btn--sm" id="dialog-cancel">取消</button>
+        <button class="m-btn m-btn--ghost m-btn--sm" id="dialog-alt" hidden>保留雷局</button>
         <button class="m-btn m-btn--primary m-btn--sm" id="dialog-ok">确定</button>
       </div>
     </div>
@@ -457,8 +511,8 @@
   <div class="drop-overlay" id="drop-overlay" hidden>
     <div class="drop-overlay__box">
       <div class="drop-overlay__ic">⬇</div>
-      <b>松开导入雷区</b>
-      <span>支持 .mf 文件 · 含复雷与雷区尺寸</span>
+      <b id="drop-title">松开导入雷区</b>
+      <span id="drop-desc">支持 .mf / .json / .txt · 含复雷与雷区尺寸</span>
     </div>
   </div>
 
@@ -470,6 +524,7 @@
 <script src="js/sound.js"></script>
 <script src="js/game.js"></script>
 <script src="js/minefile.js"></script>
+<script src="js/statsfile.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
 </body>

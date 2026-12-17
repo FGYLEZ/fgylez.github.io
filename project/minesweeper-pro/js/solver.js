@@ -723,7 +723,8 @@
       invalid: r.invalid,
       unknown: r.unknown,
       knownSafe: knownSafe,
-      knownMines: knownMines
+      knownMines: knownMines,
+      state: o.wantState ? r.state.slice() : null
     };
   }
 

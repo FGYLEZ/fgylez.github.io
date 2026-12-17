@@ -9,6 +9,7 @@
   var Game = window.MSGame;
   var Solver = window.MSSolver;
   var MineFile = window.MSMineFile;
+  var StatsFile = window.MSStatsFile;
 
   var MAX_ROWS = 24;
   var MAX_COLS = 30;
@@ -27,7 +28,7 @@
 
   var PRESETS = [
     { key: 'wheelchair', name: '入门', rows: 8, cols: 8, mines: 8, icon: ICON.sprout, cls: 'd-wheelchair', desc: '8×8 少雷，先熟悉规则' },
-    { key: 'easy', name: '低级', rows: 10, cols: 10, mines: 15, icon: ICON.flag, cls: 'd-easy', desc: '10×10，推理为主' },
+    { key: 'easy', name: '初级', rows: 10, cols: 10, mines: 15, icon: ICON.flag, cls: 'd-easy', desc: '10×10，推理为主' },
     { key: 'normal', name: '中级', rows: 16, cols: 16, mines: 40, icon: ICON.mine, cls: 'd-normal', desc: '16×16，标准强度' },
     { key: 'hard', name: '高级', rows: 16, cols: 30, mines: 99, icon: ICON.flame, cls: 'd-hard', desc: '16×30，考验全局观' },
     { key: 'hell', name: '专家', rows: 24, cols: 30, mines: 180, icon: ICON.crown, cls: 'd-expert', desc: '24×30 最大棋盘' }
@@ -42,6 +43,7 @@
   var saveTimer = null;
   var mode = 'dig';
   var statsTab = 'easy';
+  var deleteTargetKey = '';
   var ptr = null;
   var lastResultKey = null;
   var devShowMines = false;   // 开发者：临时高亮所有雷
@@ -50,6 +52,13 @@
   var devTapTimer = null;
   var lastMine = null;        // 上一盘雷区快照，供结算「重开」保留雷局
   var lastBoard = null;       // 上一盘雷区（含尺寸），供 .mf 保存使用
+  var infiniteLevel = 1;      // 闯关模式当前关卡
+  var infiniteBase = null;    // 闯关模式起始难度快照
+  var infiniteActive = false; // 闯关模式一轮进行中
+  var infiniteKey = '';       // 当前闯关序列所属难度
+  var challengeRunMs = 0;     // 本轮闯关累计用时
+  var challengeRunId = '';    // 当前闯关序列 ID（排行按序列更新）
+  var challengeRunRecorded = false;
 
   /* ---------------- 工具 ---------------- */
   function $(id) { return document.getElementById(id); }
@@ -161,6 +170,9 @@
       $('dialog-text').textContent = o.text || '';
       $('dialog-ok').textContent = o.okText || '确定';
       $('dialog-ok').className = 'm-btn m-btn--sm ' + (o.danger ? 'm-btn--danger' : 'm-btn--primary');
+      var alt = $('dialog-alt');
+      alt.hidden = !o.altText;
+      alt.textContent = o.altText || '';
       dialogResolve = resolve;
       var d = $('dialog');
       d.hidden = false;
@@ -175,7 +187,7 @@
   }
 
   /* ---------------- 底部面板 ---------------- */
-  var sheetIds = ['sheet-stats', 'sheet-result', 'sheet-dev', 'sheet-settings'];
+  var sheetIds = ['sheet-stats', 'sheet-result', 'sheet-dev', 'sheet-settings', 'sheet-delete'];
   function openSheet(id) {
     sheetIds.forEach(function (sid) {
       var el = $(sid);
@@ -192,6 +204,7 @@
     requestAnimationFrame(function () { scrim.classList.add('is-open'); });
   }
   function closeSheets() {
+    syncGameActionUI();
     sheetIds.forEach(function (sid) {
       var el = $(sid);
       if (!el.hidden) {
@@ -397,7 +410,15 @@
       settings.zeroTolerance = false;
       changed = true;
     }
+    // 自动插旗仅与地狱模式互斥
+    if (settings.hellMode && settings.autoFlag) { settings.autoFlag = false; changed = true; }
     if (changed) Store.saveSettings(settings);
+
+    var afBlocked = !!settings.hellMode;
+    var afEls = document.querySelectorAll('[data-setting="autoFlag"]');
+    for (var af = 0; af < afEls.length; af++) afEls[af].setAttribute('aria-disabled', afBlocked ? 'true' : 'false');
+    var afSub = $('autoflag-sub');
+    if (afSub) afSub.textContent = afBlocked ? '当前模式不支持自动插旗' : '翻开安全格后自动标记可推出的雷';
 
     for (var i = 0; i < LAYOUT_MODES.length; i++) {
       var m = LAYOUT_MODES[i];
@@ -652,6 +673,8 @@
 
   function renderAllCells() {
     for (var i = 0; i < game.N; i++) renderCell(i);
+    syncGameActionUI();
+    syncDevUI();
   }
 
   /** 本局胜率：先消去逻辑可推格，只对真正需要猜的格子估算存活概率 */
@@ -700,13 +723,18 @@
       analyzed = true;
     } else {
       var state = new Uint8Array(game.N);
+      var visibleAdj = new Int8Array(game.N);
       for (var k = 0; k < game.N; k++) {
-        if (game.cells[k] === Game.REVEALED) state[k] = 1;
-        else if (validFlagAt(k)) state[k] = 2;
+        visibleAdj[k] = -1; // 未翻开的格子数字对玩家不可见，不参与推理
+        if (game.cells[k] === Game.REVEALED) {
+          state[k] = 1;
+          visibleAdj[k] = game.adj[k];
+        } else if (validFlagAt(k)) {
+          state[k] = 2;
+        }
       }
-      // 求解器只在格子被推定为安全时才读取其数字，等价于玩家逐步翻开的可见信息
       var r = Solver.analyzeVisible({
-        rows: game.rows, cols: game.cols, mine: game.mine, adj: game.adj,
+        rows: game.rows, cols: game.cols, mine: game.mine, adj: visibleAdj,
         state: state, totalMines: game.mines, nb: game.nb, nodeCap: 8000
       });
       if (!r.invalid) {
@@ -727,8 +755,75 @@
     setWinRate(guess > 0 ? safe / guess : 1, guess, mineLeft, suffix);
   }
 
+  /** 自动插旗：仅标记当前可见约束下逻辑必然的雷，不猜雷 */
+  function applyAutoFlag() {
+    if (!settings.autoFlag || !game || !game.generated || game.isOver()) return;
+    var state = new Uint8Array(game.N), adj = new Int8Array(game.N);
+    var hasClue = false;
+    for (var i = 0; i < game.N; i++) {
+      adj[i] = -1;
+      if (game.cells[i] === Game.REVEALED) {
+        state[i] = 1;
+        adj[i] = game.adj[i];
+        if (game.adj[i] > 0) hasClue = true;
+      } else if (validFlagAt(i)) {
+        state[i] = 2;
+      }
+    }
+    if (!hasClue) return; // 没有任何数字约束时无需启动求解器
+    var r = Solver.analyzeVisible({
+      rows: game.rows, cols: game.cols, mine: game.mine, adj: adj,
+      state: state, totalMines: game.mines, nb: game.nb, nodeCap: 12000,
+      wantState: true
+    });
+    if (r.invalid) return;
+    var marked = 0;
+    for (var k = 0; k < game.N; k++) {
+      if (r.state[k] !== 2 || game.cells[k] === Game.REVEALED || game.cells[k] === Game.FLAG) continue;
+      var res = game.setMark(k, 'flag', game.multiMine ? game.mine[k] : 1);
+      if (res.type === 'mark') { renderCell(k); marked++; }
+      else if (res.type === 'boom-all') { renderAllCells(); updateHud(); return; }
+    }
+    if (marked) { updateHud(); autosave(); }
+  }
+
+  /** 闯关胜利后，顶栏重开与 emoji 都作为「下一关」入口 */
+  function challengeWon() {
+    return settings.infiniteMode && infiniteActive && !!game && game.status === 'won';
+  }
+
+  function advanceChallenge() {
+    if (!challengeWon()) return false;
+    if (infiniteLevel >= 999) showInfiniteSettle();
+    else startInfiniteLevel(infiniteLevel + 1, false);
+    return true;
+  }
+
+  function syncGameActionUI() {
+    var next = challengeWon();
+    var label = next ? (infiniteLevel >= 999 ? '结算' : '下一关') : '重开';
+    var el = $('btn-restart-label');
+    if (el) el.textContent = label;
+    var restartIcon = $('btn-restart-icon');
+    var nextIcon = $('btn-next-icon');
+    // SVGElement 不反射 hidden 属性，必须显式设置/移除 attribute
+    if (restartIcon) {
+      if (next) restartIcon.setAttribute('hidden', '');
+      else restartIcon.removeAttribute('hidden');
+    }
+    if (nextIcon) {
+      if (next) nextIcon.removeAttribute('hidden');
+      else nextIcon.setAttribute('hidden', '');
+    }
+    var btn = $('btn-restart');
+    if (btn) btn.setAttribute('aria-label', label);
+    var face = $('btn-face');
+    if (face) face.title = next ? label : '重新开始';
+  }
+
   function updateHud() {
     if (!game) return;
+    syncGameActionUI();
     updateWinRate();
     var multi = !!game.multiMine;
     $('hud-mines').hidden = multi;
@@ -773,18 +868,19 @@
     if (immediate) {
       saveTimer = null;
       Store.setSave(game.serialize());
+      saveChallengeMeta();
       return;
     }
     // 大棋盘连续翻开时避免每次都序列化并写 localStorage
     saveTimer = setTimeout(function () {
       saveTimer = null;
-      if (game && !game.isOver()) Store.setSave(game.serialize());
+      if (game && !game.isOver()) { Store.setSave(game.serialize()); saveChallengeMeta(); }
     }, 180);
   }
 
   /** 按当前设置构造一个新 Game（尚未布雷），供「新开」与「重开」共用 */
-  function makeGameFromSettings() {
-    var cfg = currentConfig();
+  function makeGameFromSettings(cfgOverride) {
+    var cfg = cfgOverride || currentConfig();
     if (cfg.mineCells >= cfg.rows * cfg.cols) {
       toast('雷格数必须小于格子总数');
       return null;
@@ -818,22 +914,142 @@
     showMask(false);
     buildBoard();
     // 重开本局带着已布雷状态进入，计时器不能等首击才启动
-    if (game.speedMode || game.generated) game.startTimer();
+    if (game.speedMode || game.generated || (settings.infiniteMode && infiniteActive)) game.startTimer();
     Sound.play('start');
     autosave(true);
     if (!Store.guideSeen()) showGuide();
+  }
+
+  function challengeKey() {
+    return 'challenge:' + (settings.difficulty === 'custom' ? 'custom' : settings.difficulty);
+  }
+
+  function newChallengeRunId() {
+    challengeRunId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+    return challengeRunId;
+  }
+
+  function saveChallengeMeta() {
+    if (!settings.infiniteMode || !infiniteActive) { Store.clearChallenge(); return; }
+    Store.saveChallenge({
+      active: true,
+      key: infiniteKey || challengeKey(),
+      level: infiniteLevel,
+      runMs: challengeRunMs,
+      runId: challengeRunId,
+      recorded: challengeRunRecorded,
+      base: infiniteBase
+    });
+  }
+
+  function restoreChallengeMeta() {
+    var m = Store.loadChallenge();
+    if (!m || !settings.infiniteMode || m.key !== challengeKey()) {
+      if (m) Store.clearChallenge();
+      return;
+    }
+    infiniteActive = !!m.active;
+    infiniteKey = m.key;
+    infiniteLevel = Math.max(1, Math.min(999, m.level || 1));
+    infiniteBase = m.base || null;
+    challengeRunMs = m.runMs || 0;
+    challengeRunId = m.runId || newChallengeRunId();
+    challengeRunRecorded = !!m.recorded;
+  }
+
+  /** 闯关模式关卡配置：棋盘尺寸固定，雷格数随关卡线性增长 */
+  function infiniteConfig(level) {
+    var b = infiniteBase || currentConfig();
+    var N = b.rows * b.cols;
+    var baseCells = Math.max(1, b.mineCells || b.mines);
+    var step = Math.max(1, Math.round(baseCells * 0.06));
+    // 后期雷数控制在三成左右，避免高密度导致体验下降
+    var maxCells = Math.max(baseCells, Math.floor(N * 0.32));
+    var cells = Math.min(maxCells, baseCells + (level - 1) * step);
+    var cfg = {};
+    Object.keys(b).forEach(function (k) { cfg[k] = b[k]; });
+    cfg.key = challengeKey();
+    cfg.label = '第 ' + level + ' 关';
+    if (settings.multiMine) {
+      var old = b.mix || { single: baseCells, double: 0, triple: 0 };
+      var total = Math.max(1, (old.single || 0) + (old.double || 0) + (old.triple || 0));
+      var mix = {
+        single: Math.floor(cells * (old.single || 0) / total),
+        double: Math.floor(cells * (old.double || 0) / total),
+        triple: Math.floor(cells * (old.triple || 0) / total)
+      };
+      var used = mix.single + mix.double + mix.triple;
+      var order = ['single', 'double', 'triple'].sort(function (a, c) { return mix[c] - mix[a]; });
+      for (var r = used; r < cells; r++) mix[order[(r - used) % 3]]++;
+      cfg.mix = mix;
+      cfg.mines = Solver.mixUnits(mix);
+      cfg.mineCells = Solver.mixCells(mix);
+    } else {
+      cfg.mines = cells;
+      cfg.mineCells = cells;
+      cfg.mix = Solver.splitMineMix(cells);
+    }
+    return cfg;
+  }
+
+  function startInfiniteLevel(level, keepMine) {
+    infiniteLevel = Math.max(1, Math.min(999, level));
+    infiniteActive = true;
+    infiniteKey = challengeKey();
+    if (!challengeRunId) newChallengeRunId();
+    resetPointer();
+    devShowMines = false;
+    setDevEdit(false);
+    var g = makeGameFromSettings(infiniteConfig(infiniteLevel));
+    if (!g) return;
+    if (keepMine && lastMine && lastMine.length === g.N) g.replayWithMines(lastMine);
+    g.elapsed = challengeRunMs; // 闯关计时跨关延续
+    enterGame(g);
+    syncDevUI();
+    saveChallengeMeta();
+    if (infiniteLevel >= 999) toast('已抵达第 999 关', 2200);
+  }
+
+  function devJumpLevel(target) {
+    if (!settings.infiniteMode || !infiniteActive) { toast('请先开始闯关模式'); return; }
+    target = Math.max(1, Math.min(999, parseInt(target, 10) || 1));
+    closeSheets();
+    setTimeout(function () {
+      startInfiniteLevel(target, false);
+      toast('已跳转至第 ' + target + ' 关', 1600);
+    }, 120);
   }
 
   function startNewGame() {
     resetPointer();
     devShowMines = false;
     setDevEdit(false);
+    if (settings.infiniteMode) {
+      var key = challengeKey();
+      if (!infiniteActive || !infiniteBase || infiniteKey !== key) {
+        infiniteBase = currentConfig();
+        infiniteLevel = 1;
+        infiniteKey = key;
+        challengeRunMs = 0;
+        challengeRunRecorded = false;
+        newChallengeRunId();
+      }
+      startInfiniteLevel(infiniteLevel, false);
+      return;
+    }
+    infiniteActive = false;
+    infiniteLevel = 1;
+    infiniteKey = '';
+    challengeRunMs = 0;
+    challengeRunId = '';
+    Store.clearChallenge();
     var g = makeGameFromSettings();
     if (g) enterGame(g);
   }
 
   /** 结算「重开本局」：同配置、保留上一盘雷局，格子全部重置后直接开始 */
   function startReplayGame() {
+    if (settings.infiniteMode && infiniteActive) { startInfiniteLevel(infiniteLevel, true); return; }
     resetPointer();
     devShowMines = false;
     setDevEdit(false);
@@ -907,11 +1123,39 @@
 
   function importMineFile(file) {
     if (!file) return;
-    if (!/\.mf$/i.test(file.name)) { toast('请选择 .mf 雷区文件'); return; }
+    if (!/\.(mf|json|txt)$/i.test(file.name)) { toast('请选择 .mf / .json / .txt 雷区文件'); return; }
     var reader = new FileReader();
     reader.onload = function () {
       try { startImportedGame(MineFile.parse(String(reader.result))); }
       catch (e) { toast(e && e.message ? e.message : '导入失败'); }
+    };
+    reader.onerror = function () { toast('读取文件失败'); };
+    reader.readAsText(file);
+  }
+
+  /* ---------------- 统计数据文件（.srd） ---------------- */
+  function exportStatsFile() {
+    try {
+      var text = StatsFile.encode(Store.loadStats());
+      MineFile.download(text, 'stat-rank-data-' + MineFile.stamp() + '.srd');
+      toast('已导出统计数据（.srd）');
+    } catch (e) {
+      toast(e && e.message ? e.message : '导出失败');
+    }
+  }
+
+  function importStatsFile(file) {
+    if (!file) return;
+    if (!/\.(srd|txt)$/i.test(file.name)) { toast('请选择 .srd / .txt 统计数据文件'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var data = StatsFile.decode(String(reader.result));
+        Store.saveStats(data);
+        renderStats(statsTab);
+        renderDifficultyList();
+        toast('统计数据已导入');
+      } catch (e) { toast(e && e.message ? e.message : '导入失败'); }
     };
     reader.onerror = function () { toast('读取文件失败'); };
     reader.readAsText(file);
@@ -926,10 +1170,15 @@
       var types = e.dataTransfer && e.dataTransfer.types;
       return types && Array.prototype.indexOf.call(types, 'Files') >= 0;
     }
+    function statsDrop() { return !$('sheet-stats').hidden; }
     document.addEventListener('dragenter', function (e) {
       if (!isFileDrag(e)) return;
       e.preventDefault();
       depth++;
+      $('drop-title').textContent = statsDrop() ? '松开导入统计数据' : '松开导入雷区';
+      $('drop-desc').textContent = statsDrop()
+        ? '支持 .srd / .txt · 多层加密文件'
+        : '支持 .mf / .json / .txt · 含复雷与雷区尺寸';
       overlay.hidden = false;
     });
     document.addEventListener('dragover', function (e) {
@@ -948,7 +1197,10 @@
       depth = 0;
       overlay.hidden = true;
       var files = e.dataTransfer.files;
-      if (files && files.length) importMineFile(files[0]);
+      if (files && files.length) {
+        if (statsDrop()) importStatsFile(files[0]);
+        else importMineFile(files[0]);
+      }
     });
   }
 
@@ -956,6 +1208,13 @@
     resetPointer();
     devShowMines = false;
     setDevEdit(false);
+    if (settings.infiniteMode && infiniteActive && s.key !== challengeKey()) {
+      infiniteActive = false;
+      infiniteKey = '';
+      challengeRunMs = 0;
+      challengeRunId = '';
+      Store.clearChallenge();
+    }
     game = Game.fromSave(s);
     game.allowQuestion = settings.marks;
     bindGame(game);
@@ -965,6 +1224,7 @@
     showScreen('game');
     showMask(false);
     buildBoard();
+    syncGameActionUI();
     if (game.speedMode) game.startTimer();
     else game.resumeTimer();
     Sound.play('start');
@@ -989,16 +1249,27 @@
     lastBoard = g.generated ? { rows: g.rows, cols: g.cols, mine: g.mine.slice() } : null;
     renderAllCells();
     updateHud();
+    var level = settings.infiniteMode && infiniteActive ? infiniteLevel : 0;
+    if (level) challengeRunMs = Math.round(g.elapsed); // 累计时间已注入本局计时器
     var res = Store.recordResult({
-      key: game.key, win: true, timeMs: Math.round(game.elapsed),
+      key: game.key, win: true, timeMs: Math.round(game.elapsed), level: level,
+      rankRecord: level === 0,
       noGuess: game.noGuess, guessMode: game.guessMode, multiMine: game.multiMine,
       zeroTolerance: game.zeroTolerance, speedMode: game.speedMode, hellMode: game.hellMode
     });
+    if (level && challengeRunId) {
+      Store.recordChallengeRun({
+        key: game.key, run: challengeRunId, level: level,
+        timeMs: challengeRunMs, at: Date.now()
+      });
+      saveChallengeMeta();
+    }
     Store.clearSave();
     lastResultKey = game.key;
     Sound.play(res.isBest ? 'record' : 'win');
     Sound.vibrate([30, 60, 30], settings.vibrate);
     confetti();
+    if (level === 999) { setTimeout(confetti, 350); setTimeout(confetti, 700); }
     setTimeout(function () { if (game === g) showResult(true, res); }, 700);
   }
 
@@ -1008,11 +1279,26 @@
     lastBoard = g.generated ? { rows: g.rows, cols: g.cols, mine: g.mine.slice() } : null;
     renderAllCells();
     updateHud();
+    // 逐个爆炸：按索引顺序错开动画，总时长控制在 900ms 内
+    var mineIdx = [];
+    for (var m = 0; m < g.N; m++) if (g.mine[m]) mineIdx.push(m);
+    var step = mineIdx.length ? Math.min(45, Math.floor(820 / mineIdx.length)) : 0;
+    for (var b = 0; b < mineIdx.length; b++) {
+      var el = cellEls[mineIdx[b]];
+      if (!el) continue;
+      el.style.setProperty('--boom-delay', (b * step) + 'ms');
+      el.classList.add('is-booming');
+    }
     var board = $('board');
     board.classList.add('is-shake');
     setTimeout(function () { board.classList.remove('is-shake'); }, 460);
+    // 闯关失败不计入本关记录，只承认此前已完成的关卡
+    var inChallenge = settings.infiniteMode && infiniteActive;
+    if (inChallenge) challengeRunMs = Math.round(g.elapsed);
+    var level = inChallenge ? Math.max(0, infiniteLevel - 1) : 0;
+    if (inChallenge) saveChallengeMeta();
     Store.recordResult({
-      key: game.key, win: false, timeMs: Math.round(game.elapsed),
+      key: game.key, win: false, timeMs: Math.round(game.elapsed), level: level,
       noGuess: game.noGuess, guessMode: game.guessMode, multiMine: game.multiMine,
       zeroTolerance: game.zeroTolerance, speedMode: game.speedMode, hellMode: game.hellMode
     });
@@ -1020,6 +1306,7 @@
     lastResultKey = game.key;
     Sound.play('boom');
     Sound.vibrate(220, settings.vibrate);
+    // 闯关失败保留当前关卡，玩家可重试本关
     setTimeout(function () { if (game === g) showResult(false, null); }, 900);
   }
 
@@ -1027,7 +1314,19 @@
     if (!game) return;
     var b = Store.getBucket(game.key);
     var box = $('result-box');
-    box.className = 'result ' + (win ? 'is-win' : 'is-lose');
+    var infinite = settings.infiniteMode && infiniteActive;
+    var canAdvance = infinite && win;
+    box.className = 'result ' + (win ? 'is-win' : 'is-lose') + (infinite && infiniteLevel >= 999 && win ? ' is-legend' : '');
+    $('btn-result-new').hidden = infinite;
+    $('btn-result-replay').hidden = infinite && win;
+    $('btn-result-replay').textContent = infinite ? '重试本关' : '重开本局';
+    $('btn-result-next').hidden = !canAdvance || infiniteLevel >= 999;
+    $('btn-result-settle').hidden = !infinite;
+    $('result-hint').textContent = infinite
+      ? (win
+          ? (infiniteLevel >= 999 ? '已抵达最高关卡' : '进入下一关或结束本轮结算')
+          : '本关失败，可重试本关或结束结算')
+      : '重开重新排雷 · 重开本局沿用本局雷区';
     var chips = '';
     if (win) {
       if (res && res.isBest) chips += '<span class="m-chip m-chip--accent">新纪录</span>';
@@ -1044,6 +1343,7 @@
     } else if (game.noGuess) {
       chips += '<span class="m-chip m-chip--success">无猜模式</span>';
     }
+    if (infinite) chips += '<span class="m-chip m-chip--accent">第 ' + infiniteLevel + ' 关</span>';
     if (game.zeroTolerance) chips += '<span class="m-chip m-chip--danger">零容错</span>';
     if (game.speedMode) chips += '<span class="m-chip">' + game.speedSeconds + ' 秒速战</span>';
     if (!win) chips += '<span class="m-chip m-chip--danger">失败</span>';
@@ -1051,7 +1351,7 @@
     var rate = b.played > 0 ? Math.round(b.wins / b.played * 100) + '%' : '—';
     box.innerHTML =
       '<div class="result__icon">' + (game.hellMode ? (win ? '👿' : '👹') : (win ? '🎉' : '💥')) + '</div>' +
-      '<h2>' + (win ? '扫雷成功' : '踩到雷了') + '</h2>' +
+      '<h2>' + (win ? '恭喜，您赢了' : '哦不，您输了，下次走运') + '</h2>' +
       '<p>' + esc(game.label) + ' · ' + game.rows + '×' + game.cols + ' · ' + game.mines + ' 雷</p>' +
       '<div class="result__time">' + (win ? fmtTimePrecise(game.elapsed) : fmtTime(game.elapsed)) + '</div>' +
       '<div class="result__chips">' + chips + '</div>' +
@@ -1060,14 +1360,48 @@
         '<div class="stat"><b>' + rate + '</b><span>胜率</span></div>' +
         '<div class="stat"><b>' + (b.best ? fmtTimePrecise(b.best) : '—') + '</b><span>最佳用时</span></div>' +
       '</div>';
+    syncGameActionUI();
     openSheet('sheet-result');
+  }
+
+  function showInfiniteSettle() {
+    var box = $('result-box');
+    var failed = !!game && game.status === 'lost';
+    var level = failed ? Math.max(0, infiniteLevel - 1) : infiniteLevel;
+    var key = challengeKey();
+    if (!challengeRunRecorded) {
+      Store.recordChallengeRun({ key: key, run: challengeRunId, level: level, timeMs: challengeRunMs, at: Date.now() });
+      challengeRunRecorded = true;
+    }
+    var b = Store.getBucket(key);
+    box.className = 'result is-win is-settle' + (level >= 999 ? ' is-legend' : '');
+    box.innerHTML =
+      '<div class="result__icon">🏁</div>' +
+      '<h2>闯关模式结算</h2>' +
+      '<p>本轮完成第 ' + level + ' 关 · 最高 ' + (b.maxLevel || level) + ' 关</p>' +
+      '<div class="result__time">' + fmtTimePrecise(game ? game.elapsed : 0) + '</div>' +
+      '<div class="result__chips"><span class="m-chip m-chip--accent">闯关挑战</span>' +
+      (level >= 999 ? '<span class="m-chip m-chip--success">999 关达成</span>' : '') + '</div>';
+    $('result-hint').textContent = '';
+    $('btn-result-next').hidden = true;
+    $('btn-result-settle').hidden = true;
+    $('btn-result-home').hidden = false;
+    $('btn-result-rank').hidden = false;
+    infiniteActive = false;
+    infiniteLevel = 1;
+    infiniteBase = null;
+    infiniteKey = '';
+    challengeRunMs = 0;
+    challengeRunId = '';
+    challengeRunRecorded = false;
+    Store.clearChallenge();
   }
 
   function confetti() {
     var host = document.createElement('div');
     host.className = 'confetti';
     var colors = ['#3482ff', '#ff7a1a', '#1fae5b', '#f5453b', '#8b5cf6', '#ffb020'];
-    for (var i = 0; i < 28; i++) {
+    for (var i = 0; i < 18; i++) {
       var p = document.createElement('i');
       p.style.left = (Math.random() * 100) + '%';
       p.style.background = colors[i % colors.length];
@@ -1135,6 +1469,7 @@
     if (r.type === 'reveal' || r.type === 'flood' || r.type === 'win') {
       for (var k = 0; k < r.changed.length; k++) renderCell(r.changed[k]);
       Sound.play(r.type === 'flood' ? 'flood' : 'reveal');
+      applyAutoFlag();
       updateHud();
       autosave();
     } else if (r.type === 'blocked' || r.type === 'chord-fail') {
@@ -1249,6 +1584,10 @@
     if (sw) sw.setAttribute('aria-checked', settings.devMode ? 'true' : 'false');
     var inner = sw && sw.querySelector('.m-switch');
     if (inner) inner.setAttribute('aria-checked', settings.devMode ? 'true' : 'false');
+    var challenge = $('dev-challenge');
+    var inChallenge = (settings.infiniteMode && infiniteActive) ||
+      (!!game && !!game.key && game.key.indexOf('challenge:') === 0);
+    if (challenge) challenge.hidden = !(settings.devMode && inChallenge);
   }
 
   /** 开发者「查看/隐藏雷区」按钮文案与状态同步 */
@@ -1289,6 +1628,7 @@
     if (!settings.devMode || !game) return;
     if (game.isOver()) { toast('对局已结束，无法编辑'); return; }
     // 半持久化：关闭面板再打开时保留自由编辑状态，不在这里重置
+    syncDevUI();
     renderAllCells();
     Sound.play('sheet');
     openSheet('sheet-dev');
@@ -1339,6 +1679,12 @@
       syncDevPeekUI();
       renderAllCells();
       toast(devShowMines ? '已显示雷区' : '已隐藏雷区', 900);
+    });
+    $('dev-level-prev').addEventListener('click', function () { devJumpLevel(infiniteLevel - 1); });
+    $('dev-level-next').addEventListener('click', function () { devJumpLevel(infiniteLevel + 1); });
+    $('dev-level-go').addEventListener('click', function () { devJumpLevel($('dev-level-input').value); });
+    $('dev-level-input').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') devJumpLevel($('dev-level-input').value);
     });
     $('dev-flag').addEventListener('click', function () {
       if (!game) return;
@@ -1422,6 +1768,13 @@
   }
 
   /* ---------------- 统计面板 ---------------- */
+  function rankActionsHTML(key) {
+    return '<div class="rank-head__actions">' +
+      '<button class="m-btn m-btn--ghost m-btn--sm" data-delete="' + esc(key) + '">删除</button>' +
+      '<button class="m-btn m-btn--danger m-btn--sm" data-clear="' + esc(key) + '">清空</button>' +
+      '</div>';
+  }
+
   function bucketHTML(key, title) {
     var b = Store.getBucket(key);
     var rate = b.played > 0 ? Math.round(b.wins / b.played * 100) + '%' : '—';
@@ -1439,6 +1792,7 @@
             (r.hm ? '<span class="m-chip m-chip--danger">地狱</span>' : (r.mm ? '<span class="m-chip m-chip--accent">复雷</span>' : (r.gm ? '<span class="m-chip m-chip--accent">纯猜</span>' : (r.ng ? '<span class="m-chip m-chip--success">无猜</span>' : '')))) +
             (r.zt ? '<span class="m-chip m-chip--xs">零容错</span>' : '') +
             (r.sp ? '<span class="m-chip m-chip--xs">速战</span>' : '') +
+            (r.lv ? '<span class="m-chip m-chip--xs">第 ' + r.lv + ' 关</span>' : '') +
             fmtDate(r.at) + '</span>' +
           '</div>';
       });
@@ -1452,10 +1806,70 @@
         '<div class="stat"><b>' + rate + '</b><span>胜率</span></div>' +
         '<div class="stat"><b>' + b.maxWin + '</b><span>最多连胜</span></div>' +
         '<div class="stat"><b>' + b.maxLoss + '</b><span>最多连败</span></div>' +
+        (b.maxLevel ? '<div class="stat"><b>' + b.maxLevel + '</b><span>最高关卡</span></div>' : '') +
       '</div>' +
       '<div class="rank-head"><h3>最佳用时排行（Top ' + Store.RECORD_LIMIT + '）· 当前' + streakText + '</h3>' +
-        '<button class="m-btn m-btn--danger m-btn--sm" data-clear="' + esc(key) + '">清空</button></div>' +
+        rankActionsHTML(key) + '</div>' +
       '<div class="m-card">' + ranks + '</div>';
+  }
+
+  /** 闯关统计：最高关卡取代最佳用时，排行按到达关卡降序 */
+  function challengeBucketHTML(key, title) {
+    var b = Store.getBucket(key);
+    var rate = b.played > 0 ? Math.round(b.wins / b.played * 100) + '%' : '—';
+    var ranks = b.records.filter(function (r) { return (r.lv || 0) > 0; }).sort(function (a, c) {
+      return (c.lv || 0) - (a.lv || 0) || a.t - c.t;
+    });
+    var rankHTML = ranks.length === 0
+      ? '<div class="m-empty">还没有闯关记录，去挑战吧</div>'
+      : ranks.map(function (r, idx) {
+        return '<div class="rank">' +
+          '<span class="rank__no' + (idx < 3 ? ' is-' + (idx + 1) : '') + '">' + (idx + 1) + '</span>' +
+          '<span class="rank__time">第 ' + (r.lv || 0) + ' 关</span>' +
+          '<span class="rank__meta">总用时 ' + fmtTimePrecise(r.t) + ' · ' + fmtDate(r.at) + '</span>' +
+          '</div>';
+      }).join('');
+    return (title ? '<div class="custom-group__head">' + title + '</div>' : '') +
+      '<div class="stat-grid">' +
+        '<div class="stat is-primary"><b>' + (b.maxLevel || 0) + '</b><span>最高关卡</span></div>' +
+        '<div class="stat"><b>' + b.played + '</b><span>已玩局数</span></div>' +
+        '<div class="stat"><b>' + b.wins + '</b><span>通关局数</span></div>' +
+        '<div class="stat"><b>' + rate + '</b><span>胜率</span></div>' +
+        '<div class="stat"><b>' + b.maxWin + '</b><span>最多连胜</span></div>' +
+        '<div class="stat"><b>' + b.maxLoss + '</b><span>最多连败</span></div>' +
+      '</div>' +
+      '<div class="rank-head"><h3>最多闯关排行（Top ' + Store.RECORD_LIMIT + '）</h3>' +
+        rankActionsHTML(key) + '</div>' +
+      '<div class="m-card">' + rankHTML + '</div>' +
+      (b.maxLevel >= 999 ? '<div class="m-card is-legend-card">🏆 999 关达成</div>' : '');
+  }
+
+  function openDeleteRecords(key) {
+    deleteTargetKey = key;
+    var b = Store.getBucket(key);
+    var challenge = key.indexOf('challenge:') === 0;
+    var html = '';
+    b.records.forEach(function (r, i) {
+      var label = challenge
+        ? ('第 ' + (r.lv || 0) + ' 关 · 总用时 ' + fmtTimePrecise(r.t))
+        : fmtTimePrecise(r.t);
+      html += '<label class="delete-row">' +
+        '<input type="checkbox" data-del="' + i + '">' +
+        '<b>' + label + '</b><small>' + fmtDate(r.at) + '</small></label>';
+    });
+    $('delete-list').innerHTML = html || '<div class="delete-empty">暂无可删除的记录</div>';
+    openSheet('sheet-delete');
+  }
+
+  function confirmDeleteRecords() {
+    var inputs = document.querySelectorAll('#delete-list input[data-del]:checked');
+    var indices = [];
+    for (var i = 0; i < inputs.length; i++) indices.push(parseInt(inputs[i].dataset.del, 10));
+    if (!indices.length) { toast('请先选择记录'); return; }
+    Store.deleteRecords(deleteTargetKey, indices);
+    closeSheets();
+    setTimeout(function () { renderStats(statsTab); }, 120);
+    toast('已删除 ' + indices.length + ' 条记录');
   }
 
   function renderStats(tab) {
@@ -1465,11 +1879,27 @@
     PRESETS.forEach(function (p) {
       html += '<button class="m-tab' + (p.key === tab ? ' is-on' : '') + '" data-tab="' + p.key + '">' + p.name + '</button>';
     });
+    html += '<button class="m-tab' + (tab === 'challenge' ? ' is-on' : '') + '" data-tab="challenge">闯关</button>';
     html += '<button class="m-tab' + (tab === 'custom' ? ' is-on' : '') + '" data-tab="custom">自定义</button>';
     tabs.innerHTML = html;
 
     var body = $('stats-body');
-    if (tab === 'custom') {
+    if (tab === 'challenge') {
+      var all = Store.getAllBuckets();
+      var keys = Object.keys(all).filter(function (k) { return k.indexOf('challenge:') === 0; }).sort();
+      if (keys.length === 0) {
+        body.innerHTML = '<div class="m-empty">还没有闯关记录，去挑战吧</div>';
+      } else {
+        var out = '';
+        keys.forEach(function (k) {
+          var dk = k.slice('challenge:'.length);
+          var p = presetByKey(dk);
+          var name = p ? p.name : '自定义';
+          out += '<div class="custom-group">' + challengeBucketHTML(k, name) + '</div>';
+        });
+        body.innerHTML = out;
+      }
+    } else if (tab === 'custom') {
       var all = Store.getAllBuckets();
       var keys = Object.keys(all).filter(function (k) { return k.indexOf('custom:') === 0; }).sort();
       if (keys.length === 0) {
@@ -1491,7 +1921,9 @@
   }
 
   function openStats(tab) {
-    renderStats(tab || lastResultKey || (settings.difficulty === 'custom' ? 'custom' : settings.difficulty));
+    var target = tab || lastResultKey || (settings.difficulty === 'custom' ? 'custom' : settings.difficulty);
+    if (typeof target === 'string' && target.indexOf('challenge:') === 0) target = 'challenge';
+    renderStats(target);
     openSheet('sheet-stats');
   }
 
@@ -1568,8 +2000,13 @@
       importMineFile(e.target.files && e.target.files[0]);
       e.target.value = '';
     });
-    $('btn-save-mine').addEventListener('click', saveMineFile);
     $('btn-save-mine-home').addEventListener('click', saveMineFile);
+    $('btn-import-stats').addEventListener('click', function () { $('file-stats').click(); });
+    $('btn-export-stats').addEventListener('click', exportStatsFile);
+    $('file-stats').addEventListener('change', function (e) {
+      importStatsFile(e.target.files && e.target.files[0]);
+      e.target.value = '';
+    });
     $('btn-continue').addEventListener('click', function () {
       var s = Store.loadSave();
       if (!s) { refreshContinue(); return; }
@@ -1586,6 +2023,8 @@
     });
 
     // 统计 / 设置入口
+    $('btn-delete-cancel').addEventListener('click', closeSheets);
+    $('btn-delete-confirm').addEventListener('click', confirmDeleteRecords);
     $('btn-stats').addEventListener('click', function () { Sound.play('sheet'); openStats(); });
     $('btn-settings').addEventListener('click', function () { Sound.play('sheet'); openSheet('sheet-settings'); });
 
@@ -1603,6 +2042,8 @@
       renderStats(t.dataset.tab);
     });
     $('stats-body').addEventListener('click', function (e) {
+      var d = e.target.closest('[data-delete]');
+      if (d) { openDeleteRecords(d.dataset.delete); return; }
       var c = e.target.closest('[data-clear]');
       if (!c) return;
       var key = c.dataset.clear;
@@ -1667,6 +2108,7 @@
     $('btn-back').addEventListener('click', leaveGame);
     $('btn-restart').addEventListener('click', askRestart);
     $('btn-face').addEventListener('click', function () {
+      if (advanceChallenge()) return;
       // 对局结束后 emoji 始终开新局，开发者模式也不例外
       if (game && game.isOver()) { startNewGame(); return; }
       if (settings.devMode) openDevTools();
@@ -1697,6 +2139,12 @@
       closeSheets();
       setTimeout(startReplayGame, 120);
     });
+    $('btn-result-next').addEventListener('click', function () {
+      var next = infiniteLevel + 1;
+      closeSheets();
+      setTimeout(function () { startInfiniteLevel(next, false); }, 120);
+    });
+    $('btn-result-settle').addEventListener('click', showInfiniteSettle);
     $('btn-result-home').addEventListener('click', function () {
       closeSheets();
       leaveGame();
@@ -1707,6 +2155,7 @@
 
     // 对话框
     $('dialog-cancel').addEventListener('click', function () { closeDialog(false); });
+    $('dialog-alt').addEventListener('click', function () { closeDialog('alt'); });
     $('dialog-ok').addEventListener('click', function () { closeDialog(true); });
     $('dialog').addEventListener('click', function (e) {
       if (e.target === $('dialog')) closeDialog(false);
@@ -1754,6 +2203,22 @@
 
   function askRestart() {
     if (!game) return;
+    if (advanceChallenge()) return;
+    if (settings.infiniteMode && infiniteActive) {
+      if (game.generated) {
+        lastMine = game.mine.slice();
+        lastBoard = { rows: game.rows, cols: game.cols, mine: game.mine.slice() };
+      }
+      confirmDialog({
+        title: '重新开始本关？', text: '可选择保留当前雷布局，或重新排雷。',
+        okText: '重新排雷', altText: '保留雷局', danger: true
+      }).then(function (v) {
+        if (v !== true && v !== 'alt') return;
+        Store.clearSave();
+        startInfiniteLevel(infiniteLevel, v === 'alt');
+      });
+      return;
+    }
     if (game.status === 'playing' && game.revealedCount() > 0) {
       confirmDialog({ title: '重新开始？', text: '当前对局将被放弃，且不计入统计。', okText: '重新开始', danger: true })
         .then(function (ok) { if (ok) { Store.clearSave(); startNewGame(); } });
@@ -1770,6 +2235,7 @@
     syncSwitches();
     syncDevUI();
     syncCustomUI();
+    restoreChallengeMeta();
     renderDifficultyList();
     refreshContinue();
     bindUI();

@@ -580,8 +580,14 @@ h1, h2, h3, p { margin: 0; }
 .m-dialog.is-open .m-dialog__box { transform: none; }
 .m-dialog__box h3 { font-size: 19px; font-weight: 700; }
 .m-dialog__box p { margin-top: 8px; font-size: 14px; color: var(--m-text-2); }
-.m-dialog__actions { margin-top: 20px; display: flex; gap: 10px; }
-.m-dialog__actions .m-btn { flex: 1; }
+.m-dialog__actions { margin-top: 20px; display: flex; gap: 8px; }
+.m-dialog__actions .m-btn {
+  flex: 1;
+  min-width: 0;
+  padding: 0 8px;
+  white-space: nowrap;
+  font-size: 13px;
+}
 
 /* ---------------- Toast ---------------- */
 .m-toasts {

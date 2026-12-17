@@ -10,6 +10,7 @@
 
   var KEY_SETTINGS = 'ms.settings';
   var KEY_SAVE = 'ms.save';
+  var KEY_CHALLENGE = 'ms.challenge';
   var KEY_STATS = 'ms.stats';
   var KEY_GUIDE = 'ms.guide';
   var RECORD_LIMIT = 10;
@@ -26,6 +27,8 @@
     hellMode: false,      // 地狱模式：强制三色旗 + 零容错 + 20 秒速战
     marks: true,          // 是否启用「问号」标记
     showWinRate: true,    // 对局页底部显示本局胜率
+    autoFlag: false,      // 自动插旗：翻开后标记逻辑必然的雷
+    infiniteMode: false,  // 闯关模式：逐关递增雷数（内部沿用 infiniteMode 键名）
     theme: 'auto',        // auto | light | dark
     devMode: false,       // 开发者模式：连点版本号解锁，解锁后可关闭
     difficulty: 'easy',
@@ -106,6 +109,9 @@
 
   function setSave(obj) { return write(KEY_SAVE, obj); }
   function clearSave() { remove(KEY_SAVE); }
+  function saveChallenge(meta) { return write(KEY_CHALLENGE, meta); }
+  function loadChallenge() { return read(KEY_CHALLENGE); }
+  function clearChallenge() { remove(KEY_CHALLENGE); }
 
   /* ---------------- 统计 ---------------- */
   function emptyBucket() {
@@ -116,6 +122,7 @@
       streak: 0,        // >0 连胜中；<0 连败中
       maxWin: 0,
       maxLoss: 0,
+      maxLevel: 0,      // 闯关模式最高关卡
       best: null,       // 最佳用时（毫秒）
       records: []       // [{t, at, ng}] 按用时升序
     };
@@ -133,7 +140,7 @@
     var b = all[key];
     if (!b || typeof b !== 'object') return emptyBucket();
     var out = emptyBucket();
-    ['played', 'wins', 'losses', 'streak', 'maxWin', 'maxLoss'].forEach(function (k) {
+    ['played', 'wins', 'losses', 'streak', 'maxWin', 'maxLoss', 'maxLevel'].forEach(function (k) {
       var n = parseInt(b[k], 10);
       out[k] = isNaN(n) ? 0 : n;
     });
@@ -158,20 +165,25 @@
     b.played++;
     var isBest = false;
     var rank = -1;
+    if (o.level && o.level > b.maxLevel) b.maxLevel = o.level;
     if (o.win) {
       b.wins++;
       b.streak = b.streak > 0 ? b.streak + 1 : 1;
       if (b.streak > b.maxWin) b.maxWin = b.streak;
-      if (b.best == null || o.timeMs < b.best) { b.best = o.timeMs; isBest = true; }
-      var rec = {
-        t: o.timeMs, at: o.at || Date.now(),
-        ng: !!o.noGuess, gm: !!o.guessMode, mm: !!o.multiMine,
-        zt: !!o.zeroTolerance, sp: !!o.speedMode, hm: !!o.hellMode
-      };
-      b.records.push(rec);
-      b.records.sort(function (x, y) { return x.t - y.t || x.at - y.at; });
-      if (b.records.length > RECORD_LIMIT) b.records.length = RECORD_LIMIT;
-      rank = b.records.indexOf(rec) + 1;
+      // 闯关序列记录由 recordChallengeRun 统一写入，这里不再逐关入榜
+      if (o.rankRecord !== false) {
+        if (b.best == null || o.timeMs < b.best) { b.best = o.timeMs; isBest = true; }
+        var rec = {
+          t: o.timeMs, at: o.at || Date.now(),
+          ng: !!o.noGuess, gm: !!o.guessMode, mm: !!o.multiMine,
+          zt: !!o.zeroTolerance, sp: !!o.speedMode, hm: !!o.hellMode,
+          lv: o.level || 0
+        };
+        b.records.push(rec);
+        b.records.sort(function (x, y) { return x.t - y.t || x.at - y.at; });
+        if (b.records.length > RECORD_LIMIT) b.records.length = RECORD_LIMIT;
+        rank = b.records.indexOf(rec) + 1;
+      }
     } else {
       b.losses++;
       b.streak = b.streak < 0 ? b.streak - 1 : -1;
@@ -180,6 +192,45 @@
     all[o.key] = b;
     saveStats(all);
     return { bucket: b, isBest: isBest, rank: rank };
+  }
+
+  /** 记录一条闯关序列：只保留最高关卡与总用时 */
+  function recordChallengeRun(o) {
+    var all = loadStats();
+    var b = getBucket(o.key);
+    var lv = Math.max(0, o.level || 0);
+    if (lv > b.maxLevel) b.maxLevel = lv;
+    if (lv > 0) {
+      var run = o.run || '';
+      var existing = null;
+      for (var i = 0; i < b.records.length; i++) {
+        if (run && b.records[i].run === run) { existing = b.records[i]; break; }
+      }
+      if (existing) {
+        existing.lv = Math.max(existing.lv || 0, lv);
+        existing.t = Math.max(0, o.timeMs || 0);
+        existing.at = o.at || Date.now();
+      } else {
+        b.records.push({ t: Math.max(0, o.timeMs || 0), at: o.at || Date.now(), lv: lv, run: run });
+      }
+      b.records.sort(function (x, y) { return (y.lv || 0) - (x.lv || 0) || x.t - y.t; });
+      if (b.records.length > RECORD_LIMIT) b.records.length = RECORD_LIMIT;
+    }
+    all[o.key] = b;
+    saveStats(all);
+    return b;
+  }
+
+  /** 按当前展示顺序的索引删除指定记录 */
+  function deleteRecords(key, indices) {
+    var all = loadStats();
+    var b = getBucket(key);
+    var drop = {};
+    (indices || []).forEach(function (i) { drop[Number(i)] = true; });
+    b.records = b.records.filter(function (_, i) { return !drop[i]; });
+    all[key] = b;
+    saveStats(all);
+    return b;
   }
 
   function clearStats(key) {
@@ -212,10 +263,16 @@
     loadSave: loadSave,
     setSave: setSave,
     clearSave: clearSave,
+    saveChallenge: saveChallenge,
+    loadChallenge: loadChallenge,
+    clearChallenge: clearChallenge,
     loadStats: loadStats,
+    saveStats: saveStats,
     getBucket: getBucket,
     getAllBuckets: getAllBuckets,
     recordResult: recordResult,
+    recordChallengeRun: recordChallengeRun,
+    deleteRecords: deleteRecords,
     clearStats: clearStats,
     clearAll: clearAll,
     guideSeen: guideSeen,
