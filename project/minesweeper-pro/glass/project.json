@@ -1,0 +1,47 @@
+{
+  "runtime": "Qyin Liquid Glass 2.0.0",
+  "platform": "web",
+  "files": [
+    "glass/glass.css", "glass/core.js", "glass/button.js", "glass/tabs.js",
+    "glass/track.js", "glass/switch.js", "glass/slider.js", "glass/LICENSE-MIT.txt"
+  ],
+  "theme": {
+    "setting": "skin",
+    "values": ["default", "glass"],
+    "attribute": "html[data-skin]",
+    "lightDark": "existing settings.theme (auto/light/dark) is preserved",
+    "isolation": "glass theme is drawn by css/glass-ui.css; html[data-skin=default] keeps the original stylesheet untouched"
+  },
+  "defaults": {
+    "reflection": "soft",
+    "appearance": "persistent",
+    "quality": "light",
+    "frost": 0.8,
+    "thickness": 0.7,
+    "reduceMotion": "follows prefers-reduced-motion; no override written",
+    "performance": "no WebGL backdrop sampling; hidden sheet controls are refreshed on open; large boards disable backdrop-filter"
+  },
+  "mounts": {
+    "button": [
+      "#btn-start", "#btn-import-mine", "#btn-save-mine-home", "#btn-stats", "#btn-settings",
+      "#btn-continue", "#btn-continue-drop", "#btn-face", ".mode-btn", ".m-textbtn",
+      "#btn-result-home", "#btn-result-rank", "#btn-result-new", "#btn-result-replay",
+      "#btn-result-next", "#btn-result-settle", "#btn-import-stats", "#btn-export-stats",
+      "#dialog-cancel", "#dialog-alt", "#dialog-ok", "#btn-delete-cancel", "#btn-delete-confirm",
+      "#btn-guide-ok",
+      "#dev-peek", "#dev-flag", "#dev-reveal", "#dev-level-prev", "#dev-level-go", "#dev-level-next"
+    ],
+    "tabs": ["#skin-seg", "#theme-seg", "#speed-seg", "#mode-seg", "#stats-tabs"],
+    "excluded": {
+      "button": ["#btn-clear-save", "#btn-clear-stats", "#btn-clear-all"],
+      "tabs": ["#difficulty-list"]
+    },
+    "switch": "[data-setting], #dev-edit-toggle",
+    "slider": ".m-range"
+  },
+  "sourceOfTruth": {
+    "settings": "js/storage.js DEFAULT_SETTINGS",
+    "callbacks": "js/ui.js bindUI / bindDevUI",
+    "styles": "css/miuix.css + css/game.css for default; css/glass-ui.css for glass"
+  }
+}

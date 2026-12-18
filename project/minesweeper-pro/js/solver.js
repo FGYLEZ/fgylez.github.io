@@ -26,8 +26,12 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  /** 预计算每个格子的 8 邻域（越界已剔除） */
+  /** 预计算每个格子的 8 邻域（越界已剔除）；同尺寸棋盘复用，减少重复分配 */
+  const nbCache = new Map();
   function neighborsOf(rows, cols) {
+    const key = rows + 'x' + cols;
+    const cached = nbCache.get(key);
+    if (cached) return cached;
     const N = rows * cols;
     const nb = new Array(N);
     for (let r = 0; r < rows; r++) {
@@ -45,13 +49,15 @@
         nb[r * cols + c] = Int32Array.from(list);
       }
     }
+    nbCache.set(key, nb);
     return nb;
   }
 
   /** 计算每个安全格周围 8 格的雷数（雷格本身记 0） */
-  function computeAdj(mine, nb) {
+  function computeAdj(mine, nb, out) {
     const N = mine.length;
-    const adj = new Uint8Array(N);
+    const adj = out || new Uint8Array(N);
+    adj.fill(0);
     for (let i = 0; i < N; i++) {
       if (mine[i]) continue;
       const list = nb[i];
@@ -358,7 +364,8 @@
     const perCap = nodeCap || 60000;
     const globalCap = perCap * 4;
 
-    res.solved = false; res.invalid = false; res.state = state; res.rounds = 0; res.unknown = N;
+    res.solved = false; res.invalid = false; res.state = state; res.rounds = 0;
+    res.unknown = N; res.knownMines = 0;
     state.fill(0);
 
     let knownMines = 0;
@@ -397,10 +404,12 @@
     }
     function fail(rounds) {
       res.invalid = true; res.unknown = unknown; res.rounds = rounds;
+      res.knownMines = knownMines;
       return res;
     }
     function done(rounds) {
       res.solved = true; res.unknown = 0; res.rounds = rounds;
+      res.knownMines = knownMines;
       return res;
     }
 
@@ -708,22 +717,30 @@
    * state: 0=未知，1=已翻开/已确定安全，2=已插旗/已确定雷
    * adj:   完整邻接数字；求解器只在格子被推定为安全后才读取其数字
    */
+  /** 可见信息推理只在当前尺寸上复用一套缓冲，避免每次 HUD 刷新重新分配 */
+  const visibleCtxCache = new Map();
+  function visibleCtx(rows, cols) {
+    const key = rows + 'x' + cols;
+    let ctx = visibleCtxCache.get(key);
+    if (!ctx) { ctx = createCtx(rows, cols); visibleCtxCache.set(key, ctx); }
+    return ctx;
+  }
+
   function analyzeVisible(o) {
     const rows = o.rows, cols = o.cols;
-    const ctx = createCtx(rows, cols);
+    const ctx = visibleCtx(rows, cols);
     const nb = o.nb || neighborsOf(rows, cols);
     const r = solveCtx(ctx, o.mine, o.adj, nb, -1, o.totalMines, o.nodeCap || 12000, { state: o.state });
-    let knownMines = 0, knownSafe = 0;
-    for (let i = 0; i < ctx.N; i++) {
-      if (r.state[i] === 2) knownMines++;
-      else if (r.state[i] === 1) knownSafe++;
+    let knownSafe = 0;
+    if (o.wantState) {
+      for (let i = 0; i < ctx.N; i++) if (r.state[i] === 1) knownSafe++;
     }
     return {
       solved: r.solved,
       invalid: r.invalid,
       unknown: r.unknown,
       knownSafe: knownSafe,
-      knownMines: knownMines,
+      knownMines: r.knownMines,
       state: o.wantState ? r.state.slice() : null
     };
   }
@@ -744,6 +761,29 @@
       mine[pool[k]] = 1;
     }
     return mine;
+  }
+
+  /** 无猜搜索内用：在预分配候选池上做部分洗牌，返回交换轨迹以便原样还原 */
+  function placeRandomFast(pool, count, mine, rng) {
+    const swaps = new Array(count);
+    mine.fill(0);
+    for (let k = 0; k < count; k++) {
+      const j = k + Math.floor(rng() * (count - k));
+      if (j !== k) {
+        const t = pool[k]; pool[k] = pool[j]; pool[j] = t;
+      }
+      swaps[k] = j;
+      mine[pool[k]] = 1;
+    }
+    return swaps;
+  }
+
+  function undoPoolSwaps(pool, swaps) {
+    for (let k = swaps.length - 1; k >= 0; k--) {
+      const j = swaps[k];
+      if (j === k) continue;
+      const t = pool[k]; pool[k] = pool[j]; pool[j] = t;
+    }
   }
 
   /**
@@ -910,9 +950,24 @@
     const repairs = opts.repairs != null ? opts.repairs
       : Math.max(40, Math.min(150, Math.round(40 + (density - 0.2) * 625)));
 
+    const poolLen = N - zoneSet.size;
+    if (mines > poolLen) {
+      return { ok: false, mine: null, attempts: 0, ms: 0, reason: 'too-many-mines' };
+    }
+    // 候选池与搜索缓冲一次分配、跨尝试复用；每次尝试只做部分洗牌并原样还原
+    const pool = new Int32Array(poolLen);
+    let p = 0;
+    for (let i = 0; i < N; i++) if (!zoneSet.has(i)) pool[p++] = i;
     const ctx = createCtx(rows, cols);
     const zoneMask = new Uint8Array(N);
     zoneSet.forEach(function (i) { zoneMask[i] = 1; });
+    const mine = new Uint8Array(N);
+    const adj = new Uint8Array(N);
+    const bestMine = new Uint8Array(N);
+    const bestAdj = new Uint8Array(N);
+    const bestState = new Uint8Array(N);
+    const bestFront = new Uint8Array(N);
+    let haveBest = false;
 
     const t0 = Date.now();
     let attempts = 0;
@@ -920,28 +975,27 @@
 
     function attempt() {
       attempts++;
-      const mine = placeRandom(N, mines, zoneSet, rng);
-      if (!mine) return { ok: false, mine: null, reason: 'too-many-mines', done: true };
+      const swaps = placeRandomFast(pool, mines, mine, rng);
+      function finish(out) { undoPoolSwaps(pool, swaps); return out; }
 
-      let adj = computeAdj(mine, nb);
+      computeAdj(mine, nb, adj);
       let res = solveCtx(ctx, mine, adj, nb, start, mines, nodeCap);
-      if (res.solved) return { ok: true, mine: mine, done: true };
-      if (res.invalid) return { ok: false, mine: mine, done: false };
+      if (res.solved) return finish({ ok: true, mine: mine, done: true });
+      if (res.invalid) return finish({ ok: false, mine: mine, done: false });
 
       let best = res.unknown;
-      const bestMine = mine.slice();
-      // 缓存最优态：邻接表由 mutate 增量维护，求解状态/前沿一并快照，
-      // 回退时直接还原数组，省掉每次回退全盘重跑 solveCtx
-      const bestAdj = adj.slice();
-      const bestState = ctx.state.slice();
-      const bestFront = ctx.inFront.slice();
+      if (!haveBest) {
+        bestMine.set(mine); bestAdj.set(adj);
+        bestState.set(ctx.state); bestFront.set(ctx.inFront);
+        haveBest = true;
+      }
       let stagnant = 0;
 
       for (let step = 0; step < repairs; step++) {
         const k = stagnant >= 14 ? 3 : (stagnant >= 5 ? 2 : 1);
         if (!mutate(ctx, mine, zoneMask, rng, k, adj, nb)) break;
         res = solveCtx(ctx, mine, adj, nb, start, mines, nodeCap);
-        if (res.solved) return { ok: true, mine: mine, done: true };
+        if (res.solved) return finish({ ok: true, mine: mine, done: true });
         if (res.invalid) {
           mine.set(bestMine);
           adj.set(bestAdj);
@@ -971,20 +1025,22 @@
           stagnant++;
         }
       }
-      return { ok: false, mine: bestMine, done: false };
+      return finish({ ok: false, mine: bestMine, done: false });
     }
+
+    function freeze(m) { return m ? m.slice() : null; }
 
     function run() {
       const slice = Date.now();
       while (attempts < maxAttempts) {
         const out = attempt();
         if (out.done) {
-          return { ok: out.ok, mine: out.mine, attempts: attempts, ms: Date.now() - t0, reason: out.reason };
+          return { ok: out.ok, mine: freeze(out.mine), attempts: attempts, ms: Date.now() - t0, reason: out.reason };
         }
         lastMine = out.mine;
         if (Date.now() - slice > 40) {
           if (Date.now() - t0 > budgetMs) {
-            return { ok: false, mine: lastMine, attempts: attempts, ms: Date.now() - t0, reason: 'timeout' };
+            return { ok: false, mine: freeze(lastMine), attempts: attempts, ms: Date.now() - t0, reason: 'timeout' };
           }
           if (onProgress) {
             try { onProgress({ attempts: attempts, ms: Date.now() - t0 }); } catch (e) { /* ignore */ }
@@ -992,7 +1048,7 @@
           return null; // 让出主线程
         }
       }
-      return { ok: false, mine: lastMine, attempts: attempts, ms: Date.now() - t0, reason: 'max-attempts' };
+      return { ok: false, mine: freeze(lastMine), attempts: attempts, ms: Date.now() - t0, reason: 'max-attempts' };
     }
 
     while (true) {

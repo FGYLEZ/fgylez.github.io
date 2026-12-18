@@ -10,6 +10,7 @@
   var Solver = window.MSSolver;
   var MineFile = window.MSMineFile;
   var StatsFile = window.MSStatsFile;
+  var Glass = window.QyinGlass;
 
   var MAX_ROWS = 24;
   var MAX_COLS = 30;
@@ -59,6 +60,10 @@
   var challengeRunMs = 0;     // 本轮闯关累计用时
   var challengeRunId = '';    // 当前闯关序列 ID（排行按序列更新）
   var challengeRunRecorded = false;
+  var glassMounted = false;   // 青音液态玻璃是否已挂载
+  var glassRows = [];         // 玻璃主题下由开关行临时生成的原生控件记录
+  var glassButtons = [];      // 已挂载玻璃按钮，便于动态重绘时释放失效实例
+  var glassGlyphs = [];       // 按钮文字的跟随位移包装，切回默认主题时完整还原
 
   /* ---------------- 工具 ---------------- */
   function $(id) { return document.getElementById(id); }
@@ -134,20 +139,280 @@
     };
   }
 
-  /* ---------------- 主题 ---------------- */
+  /* ---------------- 主题与界面材质 ---------------- */
+  function resolvedTheme() {
+    if (settings.theme === 'auto') {
+      return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    }
+    return settings.theme === 'dark' ? 'dark' : 'light';
+  }
+
   function applyTheme() {
     var t = settings.theme;
-    var theme = t;
-    if (t === 'auto') {
-      theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
-    }
+    var theme = resolvedTheme();
     document.documentElement.setAttribute('data-theme', theme);
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'dark' ? '#0c0d10' : '#f3f4f6');
     var btns = document.querySelectorAll('#theme-seg .m-seg__btn');
     for (var i = 0; i < btns.length; i++) {
-      btns[i].classList.toggle('is-on', btns[i].dataset.theme === t);
+      var on = btns[i].dataset.theme === t;
+      btns[i].classList.toggle('is-on', on);
+      btns[i].setAttribute('aria-selected', on ? 'true' : 'false');
     }
+    if (Glass && glassMounted && settings.skin === 'glass') {
+      Glass.configure({ theme: theme });
+    }
+  }
+
+  /** 液态玻璃使用独立视觉系统与真实组件；默认主题完全保留原样式 */
+  function applySkin(defer) {
+    var isGlass = settings.skin === 'glass';
+    document.documentElement.setAttribute('data-skin', isGlass ? 'glass' : 'default');
+    var btns = document.querySelectorAll('#skin-seg .m-seg__btn');
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].dataset.skin === settings.skin;
+      btns[i].classList.toggle('is-on', on);
+      btns[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    if (defer) setTimeout(syncGlass, 0);
+    else syncGlass();
+  }
+
+  function segIndex(selector, attr, value) {
+    var btns = document.querySelectorAll(selector + ' [data-' + attr + ']');
+    for (var i = 0; i < btns.length; i++) if (btns[i].dataset[attr] === value) return i;
+    return 0;
+  }
+
+  function selectedIndex(selector) {
+    var host = document.querySelector(selector);
+    if (!host) return 0;
+    var items = host.querySelectorAll('[data-qg-tab]');
+    var selected = host.querySelector('.is-selected[data-qg-tab], .is-on[data-qg-tab]');
+    var idx = selected ? Array.prototype.indexOf.call(items, selected) : 0;
+    return idx < 0 ? 0 : idx;
+  }
+
+  var GLASS_BUTTON_SELECTORS = [
+    '#btn-start', '.m-iconbtn', '.m-textbtn', '[data-close]', '#btn-continue', '#btn-continue-drop',
+    '#btn-face', '#btn-guide-ok',
+    '#btn-result-home', '#btn-result-rank', '#btn-result-new', '#btn-result-replay',
+    '#btn-result-next', '#btn-result-settle',
+    '#dialog-cancel', '#dialog-alt', '#dialog-ok',
+    '#btn-delete-cancel', '#btn-delete-confirm', '[data-delete]', '[data-clear]',
+    '.dev-tool', '#dev-level-prev', '#dev-level-go', '#dev-level-next'
+  ];
+  var GLASS_TAB_SELECTORS = ['#skin-seg', '#theme-seg', '#speed-seg', '#mode-seg', '#stats-tabs'];
+
+  function copyAttributes(from, to) {
+    Array.prototype.forEach.call(from.attributes, function (a) {
+      to.setAttribute(a.name, a.value);
+    });
+  }
+
+  /** 只替换标签，不替换子元素；用来避免 button 内嵌原生 checkbox 的非法结构 */
+  function swapTag(el, tag) {
+    var next = document.createElement(tag);
+    copyAttributes(el, next);
+    while (el.firstChild) next.appendChild(el.firstChild);
+    if (el.parentNode) el.parentNode.replaceChild(next, el);
+    return next;
+  }
+
+  /** 玻璃主题使用组件库的开关，原 .m-switch 只在默认主题出现 */
+  function setupGlassRows() {
+    var rows = document.querySelectorAll('[data-setting], #dev-edit-toggle');
+    glassRows = [];
+    Array.prototype.forEach.call(rows, function (row) {
+      var span = row.querySelector('.m-switch');
+      if (!span) return;
+      var title = row.querySelector('.m-item__title');
+      var input = document.createElement('input');
+      input.type = 'checkbox';
+      input.className = 'qg-glass-input';
+      input.setAttribute('role', 'switch');
+      input.setAttribute('aria-label', title ? title.textContent.trim() : (row.dataset.setting || '设置'));
+      input.checked = row.getAttribute('aria-checked') === 'true';
+      span.parentNode.replaceChild(input, span);
+      var glassRow = swapTag(row, 'div');
+      glassRow.classList.add('glass-switch-row');
+      glassRows.push({ row: glassRow, originalTag: 'button', span: span, input: input });
+    });
+  }
+
+  function restoreGlassRows() {
+    glassRows.forEach(function (rec) {
+      if (rec.input.parentNode) rec.input.parentNode.replaceChild(rec.span, rec.input);
+      var button = swapTag(rec.row, rec.originalTag);
+      button.classList.remove('glass-switch-row');
+    });
+    glassRows = [];
+  }
+
+  /** 统一同步真实 aria、旧开关视觉与玻璃 checkbox */
+  function setSwitchState(row, on) {
+    if (!row) return;
+    row.setAttribute('aria-checked', on ? 'true' : 'false');
+    var span = row.querySelector('.m-switch');
+    if (span) span.setAttribute('aria-checked', on ? 'true' : 'false');
+    var input = row.querySelector('input.qg-glass-input');
+    if (input) {
+      if (input.checked !== on) input.checked = on;
+      var h = Glass && Glass.get(input);
+      if (h) h.sync();
+    }
+  }
+
+  /** 青音镜片只位移带 data-qg-glyph 的直接子元素；纯文字需要包一层才能一起跟随 */
+  function markGlassGlyphs(el) {
+    var wrappers = [], attrs = [];
+    Array.prototype.slice.call(el.childNodes).forEach(function (node) {
+      if (node.nodeType === 3) {
+        if (!node.nodeValue.trim()) return;
+        var span = document.createElement('span');
+        span.className = 'qg-text';
+        span.setAttribute('data-qg-glyph', '');
+        node.parentNode.replaceChild(span, node);
+        span.appendChild(node);
+        wrappers.push(span);
+      } else if (node.nodeType === 1) {
+        if (node.classList.contains('qg-lens') || node.matches('svg,img,canvas,input')) return;
+        if (!node.hasAttribute('data-qg-glyph')) {
+          node.setAttribute('data-qg-glyph', '');
+          attrs.push(node);
+        }
+      }
+    });
+    if (wrappers.length || attrs.length) glassGlyphs.push({ el: el, wrappers: wrappers, attrs: attrs });
+  }
+
+  function unmarkGlassGlyphs(el) {
+    for (var i = glassGlyphs.length - 1; i >= 0; i--) {
+      if (glassGlyphs[i].el !== el) continue;
+      var rec = glassGlyphs.splice(i, 1)[0];
+      rec.wrappers.forEach(function (span) {
+        if (!span.parentNode) return;
+        var text = span.firstChild;
+        span.parentNode.replaceChild(text, span);
+      });
+      rec.attrs.forEach(function (node) { node.removeAttribute('data-qg-glyph'); });
+    }
+  }
+
+  function mountGlassButtons() {
+    GLASS_BUTTON_SELECTORS.forEach(function (sel) {
+      Array.prototype.forEach.call(document.querySelectorAll(sel), function (el) {
+        if (!Glass.get(el)) {
+          markGlassGlyphs(el);
+          Glass.button(el);
+          glassButtons.push(el);
+        }
+      });
+    });
+  }
+
+  function refreshGlassButtons() {
+    if (!Glass || settings.skin !== 'glass') return;
+    setTimeout(function () {
+      if (!glassMounted) return;
+      // 统计列表重绘会丢弃旧按钮，先释放旧实例再挂载新按钮，避免镜片残留与内存增长
+      glassButtons = glassButtons.filter(function (el) {
+        if (document.contains(el)) return true;
+        var h = Glass.get(el);
+        if (h) h.destroy();
+        unmarkGlassGlyphs(el);
+        return false;
+      });
+      mountGlassButtons();
+    }, 0);
+  }
+
+  /** 面板从 hidden 变为可见后，原本 0 尺寸的镜片需要重新测量，否则按钮背景会消失 */
+  function refreshGlassIn(root) {
+    if (!Glass || !glassMounted || !root) return;
+    setTimeout(function () {
+      Array.prototype.forEach.call(root.querySelectorAll('.qg-host'), function (host) {
+        if (host.clientWidth <= 0 || host.clientHeight <= 0) return;
+        var h = Glass.get(host);
+        if (h) h.refresh();
+      });
+    }, 0);
+  }
+
+  function mountGlassControls() {
+    if (!Glass || glassMounted || settings.skin !== 'glass') return;
+    Glass.configure({
+      reflection: 'soft', appearance: 'persistent', quality: 'light',
+      theme: resolvedTheme(), frost: 0.8, thickness: 0.7
+    });
+    setupGlassRows();
+    Array.prototype.forEach.call(document.querySelectorAll('input.qg-glass-input'), function (el) {
+      if (!Glass.get(el)) Glass.switch(el);
+    });
+    mountGlassButtons();
+    GLASS_TAB_SELECTORS.forEach(function (sel) {
+      var el = document.querySelector(sel);
+      if (el && !Glass.get(el)) Glass.tabs(el, glassTabConfig(sel));
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.m-range'), function (el) {
+      if (!Glass.get(el)) Glass.slider(el);
+    });
+    glassMounted = true;
+    syncSwitches();
+  }
+
+  function unmountGlassControls() {
+    if (!glassMounted) return;
+    if (Glass) Glass.destroy();
+    restoreGlassRows();
+    glassButtons.forEach(unmarkGlassGlyphs);
+    glassButtons = [];
+    glassGlyphs = [];
+    glassMounted = false;
+    syncSwitches();
+  }
+
+  function glassTabConfig(sel) {
+    var get;
+    if (sel === '#skin-seg') get = function () { return segIndex(sel, 'skin', settings.skin); };
+    else if (sel === '#theme-seg') get = function () { return segIndex(sel, 'theme', settings.theme); };
+    else if (sel === '#speed-seg') get = function () { return segIndex(sel, 'speed', String(settings.speedSeconds)); };
+    else get = function () { return selectedIndex(sel); };
+    // ink 重绘会在动态列表里偶发丢失文字；选中态改由 CSS + pill 镜片直接绘制
+    if (sel === '#mode-seg') {
+      return { items: '[data-qg-tab]', keyboard: true, highlight: false, inset: 4, getSelected: get };
+    }
+    return { items: '[data-qg-tab]', keyboard: true, highlight: false, getSelected: get };
+  }
+
+  function syncGlass() {
+    if (!Glass) return;
+    if (settings.skin !== 'glass') {
+      unmountGlassControls();
+      return;
+    }
+    if (glassMounted) Glass.configure({ theme: resolvedTheme() });
+    else mountGlassControls();
+  }
+
+  function refreshGlassTabs(selector) {
+    // 难度卡片只加外围高光，内部选项保持原生可点击，不挂连续切换栏
+    if (selector === '#difficulty-list') return;
+    if (!Glass || settings.skin !== 'glass') return;
+    setTimeout(function () {
+      var el = document.querySelector(selector);
+      if (!el) return;
+      var h = Glass.get(el);
+      // renderStats / renderDifficultyList 会整体替换 innerHTML，
+      // 组件先前注入的镜片与 ink 会一起被移除，此时必须重建实例。
+      if (h && !el.querySelector('.qg-lens')) {
+        h.destroy();
+        h = null;
+      }
+      if (h) h.refresh();
+      else if (glassMounted) Glass.tabs(el, glassTabConfig(selector));
+      else mountGlassControls();
+    }, 0);
   }
 
   /* ---------------- Toast / 对话框 ---------------- */
@@ -168,15 +433,19 @@
     return new Promise(function (resolve) {
       $('dialog-title').textContent = o.title || '提示';
       $('dialog-text').textContent = o.text || '';
-      $('dialog-ok').textContent = o.okText || '确定';
-      $('dialog-ok').className = 'm-btn m-btn--sm ' + (o.danger ? 'm-btn--danger' : 'm-btn--primary');
+      // 只改内部文案节点：直接写按钮 textContent 会删掉青音注入的镜片
+      $('dialog-ok-label').textContent = o.okText || '确定';
+      var ok = $('dialog-ok');
+      ok.classList.toggle('m-btn--danger', !!o.danger);
+      ok.classList.toggle('m-btn--primary', !o.danger);
       var alt = $('dialog-alt');
       alt.hidden = !o.altText;
-      alt.textContent = o.altText || '';
+      $('dialog-alt-label').textContent = o.altText || '';
       dialogResolve = resolve;
       var d = $('dialog');
       d.hidden = false;
       requestAnimationFrame(function () { d.classList.add('is-open'); });
+      refreshGlassIn(d);
     });
   }
   function closeDialog(v) {
@@ -194,6 +463,7 @@
       if (sid === id) {
         el.hidden = false;
         requestAnimationFrame(function () { el.classList.add('is-open'); });
+        refreshGlassIn(el);
       } else if (!el.hidden) {
         el.classList.remove('is-open');
         setTimeout(function () { if (!el.classList.contains('is-open')) el.hidden = true; }, 320);
@@ -275,7 +545,8 @@
       var meta = p.rows + '×' + p.cols + '<i class="sep">·</i>' +
         (settings.multiMine ? mixText(pm) : p.mines + ' 雷');
       if (b.best) meta += '<i class="sep">·</i>最佳 ' + fmtTime(b.best);
-      html += '<button class="m-item m-item--press' + (settings.difficulty === p.key ? ' is-selected' : '') + '" data-key="' + p.key + '">' +
+      html += '<button class="m-item m-item--press' + (settings.difficulty === p.key ? ' is-selected' : '') +
+        '" data-key="' + p.key + '" data-qg-tab aria-selected="' + (settings.difficulty === p.key ? 'true' : 'false') + '">' +
         '<span class="m-dot ' + p.cls + '">' + p.icon + '</span>' +
         '<span class="m-item__main"><span class="m-item__title">' + p.name + '</span>' +
         '<span class="m-item__desc">' + p.desc + '</span>' +
@@ -289,7 +560,8 @@
     var cmeta = c.rows + '×' + c.cols + '<i class="sep">·</i>' +
       (settings.multiMine ? mixText(cmix) : cm + ' 雷');
     if (cb.best) cmeta += '<i class="sep">·</i>最佳 ' + fmtTime(cb.best);
-    html += '<button class="m-item m-item--press' + (settings.difficulty === 'custom' ? ' is-selected' : '') + '" data-key="custom">' +
+    html += '<button class="m-item m-item--press' + (settings.difficulty === 'custom' ? ' is-selected' : '') +
+      '" data-key="custom" data-qg-tab aria-selected="' + (settings.difficulty === 'custom' ? 'true' : 'false') + '">' +
       '<span class="m-dot d-custom">' + ICON.sliders + '</span>' +
       '<span class="m-item__main"><span class="m-item__title">自定义</span>' +
       '<span class="m-item__desc">自己设定棋盘大小和雷数</span>' +
@@ -299,6 +571,7 @@
     // 自定义滑块只在选中「自定义」时展开，避免和预设难度混在一起造成困惑
     $('custom-wrap').hidden = settings.difficulty !== 'custom';
     syncStartButton();
+    refreshGlassTabs('#difficulty-list');
   }
 
   /** 底部开始按钮带上当前配置摘要，避免「点了不知道开的是哪个」 */
@@ -382,8 +655,8 @@
   // 布局玩法互斥：四种玩法同一时刻至多开启一种。
   // 当前玩法自身可关闭；其余冲突玩法统一标记「不支持」并禁用，不允许点击切换。
   var LAYOUT_MODES = [
-    { key: 'noGuess',   sub: 'noguess-sub',   normal: '全程靠推理，不用碰运气',       label: '无猜' },
-    { key: 'guessMode', sub: 'guessmode-sub', normal: '优化布局，让必须猜的格子更多', label: '纯猜' },
+    { key: 'noGuess',   sub: 'noguess-sub',   normal: '优化布局，尽量让你不需要碰运气', label: '无猜' },
+    { key: 'guessMode', sub: 'guessmode-sub', normal: '优化布局，让必须猜的格子更多，受虐狂可以开', label: '纯猜' },
     { key: 'multiMine', sub: 'multimine-sub', normal: '一格可藏 1～3 颗雷',           label: '复雷' },
     { key: 'hellMode',  sub: 'hellmode-sub',  normal: '三色旗 · 零容错 · 20 秒速战，任意棋盘可用', label: '地狱' }
   ];
@@ -480,12 +753,15 @@
       var v = !!settings[k];
       // 地狱模式强制：仅零容错 / 速战显示为开启；复雷显示为真实值（关闭）
       if (settings.hellMode && (k === 'zeroTolerance' || k === 'speedMode')) v = true;
-      els[i].setAttribute('aria-checked', v ? 'true' : 'false');
-      var sw = els[i].querySelector('.m-switch');
-      if (sw) sw.setAttribute('aria-checked', v ? 'true' : 'false');
+      setSwitchState(els[i], v);
     }
     var wr = $('winrate');
     if (wr) wr.hidden = !settings.showWinRate;
+    var speedBtns = document.querySelectorAll('#speed-seg .m-seg__btn');
+    for (var j = 0; j < speedBtns.length; j++) {
+      speedBtns[j].setAttribute('aria-selected',
+        speedBtns[j].dataset.speed === String(settings.speedSeconds) ? 'true' : 'false');
+    }
     syncModeUI();
   }
 
@@ -688,6 +964,17 @@
     return game.cells[i] === Game.FLAG && !game.isFlagWrong(i);
   }
 
+  /** 胜率与自动插旗共用同一对缓冲，避免每次 HUD 刷新重新分配两个全盘数组 */
+  var solveStateBuf = null;
+  var solveAdjBuf = null;
+  function solverBuffers(N) {
+    if (!solveStateBuf || solveStateBuf.length !== N) {
+      solveStateBuf = new Uint8Array(N);
+      solveAdjBuf = new Int8Array(N);
+    }
+    return { state: solveStateBuf, adj: solveAdjBuf };
+  }
+
   function updateWinRate() {
     if (!game) return;
     var box = $('winrate');
@@ -722,19 +1009,18 @@
       suffix = '待猜 ' + guess + ' 格 · ' + mineLeft + ' 雷格';
       analyzed = true;
     } else {
-      var state = new Uint8Array(game.N);
-      var visibleAdj = new Int8Array(game.N);
+      var bufs = solverBuffers(game.N);
+      var state = bufs.state, adj = bufs.adj;
+      state.fill(0);
+      // 求解器只在格子被逻辑推定为安全后才读取其数字，等价于玩家逐步翻开后的可见信息；
+      // 未翻开格不参与约束，因此沿用完整 adj 不会泄露信息，却能继续用新推出的数字推理。
+      adj.set(game.adj);
       for (var k = 0; k < game.N; k++) {
-        visibleAdj[k] = -1; // 未翻开的格子数字对玩家不可见，不参与推理
-        if (game.cells[k] === Game.REVEALED) {
-          state[k] = 1;
-          visibleAdj[k] = game.adj[k];
-        } else if (validFlagAt(k)) {
-          state[k] = 2;
-        }
+        if (game.cells[k] === Game.REVEALED) state[k] = 1;
+        else if (validFlagAt(k)) state[k] = 2;
       }
       var r = Solver.analyzeVisible({
-        rows: game.rows, cols: game.cols, mine: game.mine, adj: visibleAdj,
+        rows: game.rows, cols: game.cols, mine: game.mine, adj: adj,
         state: state, totalMines: game.mines, nb: game.nb, nodeCap: 8000
       });
       if (!r.invalid) {
@@ -758,13 +1044,14 @@
   /** 自动插旗：仅标记当前可见约束下逻辑必然的雷，不猜雷 */
   function applyAutoFlag() {
     if (!settings.autoFlag || !game || !game.generated || game.isOver()) return;
-    var state = new Uint8Array(game.N), adj = new Int8Array(game.N);
+    var bufs = solverBuffers(game.N);
+    var state = bufs.state, adj = bufs.adj;
+    state.fill(0);
+    adj.set(game.adj);
     var hasClue = false;
     for (var i = 0; i < game.N; i++) {
-      adj[i] = -1;
       if (game.cells[i] === Game.REVEALED) {
         state[i] = 1;
-        adj[i] = game.adj[i];
         if (game.adj[i] > 0) hasClue = true;
       } else if (validFlagAt(i)) {
         state[i] = 2;
@@ -837,7 +1124,7 @@
       $('mix-double').textContent = m.double;
       $('mix-triple').textContent = m.triple;
     }
-    var face = $('btn-face');
+    var face = $('btn-face-emoji') || $('btn-face');
     if (game.hellMode) {
       face.textContent = game.status === 'won' ? '👿' : (game.status === 'lost' ? '👹' : '😈');
     } else {
@@ -1319,7 +1606,7 @@
     box.className = 'result ' + (win ? 'is-win' : 'is-lose') + (infinite && infiniteLevel >= 999 && win ? ' is-legend' : '');
     $('btn-result-new').hidden = infinite;
     $('btn-result-replay').hidden = infinite && win;
-    $('btn-result-replay').textContent = infinite ? '重试本关' : '重开本局';
+    $('btn-result-replay-label').textContent = infinite ? '重试本关' : '重开本局';
     $('btn-result-next').hidden = !canAdvance || infiniteLevel >= 999;
     $('btn-result-settle').hidden = !infinite;
     $('result-hint').textContent = infinite
@@ -1563,7 +1850,11 @@
     if (q) q.hidden = !settings.marks;
     if (!settings.marks && mode === 'question') mode = 'dig';
     var btns = document.querySelectorAll('#mode-seg .mode-btn');
-    for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('is-on', btns[i].dataset.mode === mode);
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].dataset.mode === mode;
+      btns[i].classList.toggle('is-on', on);
+      btns[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
     if ($('classic-mines')) $('classic-mines').hidden = !!settings.multiMine;
     if ($('multi-mines')) $('multi-mines').hidden = !settings.multiMine;
     var opts = $('speed-opts');
@@ -1580,10 +1871,7 @@
   function syncDevUI() {
     var wrap = $('dev-wrap');
     if (wrap) wrap.hidden = !settings.devMode;
-    var sw = document.querySelector('[data-setting="devMode"]');
-    if (sw) sw.setAttribute('aria-checked', settings.devMode ? 'true' : 'false');
-    var inner = sw && sw.querySelector('.m-switch');
-    if (inner) inner.setAttribute('aria-checked', settings.devMode ? 'true' : 'false');
+    setSwitchState(document.querySelector('[data-setting="devMode"]'), settings.devMode);
     var challenge = $('dev-challenge');
     var inChallenge = (settings.infiniteMode && infiniteActive) ||
       (!!game && !!game.key && game.key.indexOf('challenge:') === 0);
@@ -1612,12 +1900,7 @@
     devEdit = !!on;
     // 编辑开/关与雷区显隐同步：开即显、关即隐
     devShowMines = devEdit;
-    var t = $('dev-edit-toggle');
-    if (t) {
-      t.setAttribute('aria-checked', devEdit ? 'true' : 'false');
-      var s = t.querySelector('.m-switch');
-      if (s) s.setAttribute('aria-checked', devEdit ? 'true' : 'false');
-    }
+    setSwitchState($('dev-edit-toggle'), devEdit);
     var note = $('dev-note');
     if (note) note.textContent = devEdit ? '编辑中：左键放雷，右键 / 长按移除' : '编辑会即时重算数字与剩余雷数';
     syncDevPeekUI();
@@ -1703,7 +1986,10 @@
       closeSheets();
       toast(game.status === 'lost' ? '有未插旗或无效的雷，已踩雷' : '已翻开 ' + count + ' 个格子', 900);
     });
-    $('dev-edit-toggle').addEventListener('click', function () { setDevEdit(!devEdit); });
+    // 玻璃主题下该行会被替换为 div，使用委托保证两套主题共用同一入口
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('#dev-edit-toggle')) setDevEdit(!devEdit);
+    });
   }
 
   /** 开发者自由编辑：左键点击格子循环雷数；返回 true 表示已处理，不再执行正常翻开 */
@@ -1790,8 +2076,8 @@
           '<span class="rank__time">' + fmtTimePrecise(r.t) + '</span>' +
           '<span class="rank__meta">' +
             (r.hm ? '<span class="m-chip m-chip--danger">地狱</span>' : (r.mm ? '<span class="m-chip m-chip--accent">复雷</span>' : (r.gm ? '<span class="m-chip m-chip--accent">纯猜</span>' : (r.ng ? '<span class="m-chip m-chip--success">无猜</span>' : '')))) +
-            (r.zt ? '<span class="m-chip m-chip--xs">零容错</span>' : '') +
-            (r.sp ? '<span class="m-chip m-chip--xs">速战</span>' : '') +
+            (!r.hm && r.zt ? '<span class="m-chip m-chip--xs">零容错</span>' : '') +
+            (!r.hm && r.sp ? '<span class="m-chip m-chip--xs">速战</span>' : '') +
             (r.lv ? '<span class="m-chip m-chip--xs">第 ' + r.lv + ' 关</span>' : '') +
             fmtDate(r.at) + '</span>' +
           '</div>';
@@ -1858,6 +2144,7 @@
         '<b>' + label + '</b><small>' + fmtDate(r.at) + '</small></label>';
     });
     $('delete-list').innerHTML = html || '<div class="delete-empty">暂无可删除的记录</div>';
+    refreshGlassButtons();
     openSheet('sheet-delete');
   }
 
@@ -1877,11 +2164,15 @@
     var tabs = $('stats-tabs');
     var html = '';
     PRESETS.forEach(function (p) {
-      html += '<button class="m-tab' + (p.key === tab ? ' is-on' : '') + '" data-tab="' + p.key + '">' + p.name + '</button>';
+      html += '<button class="m-tab' + (p.key === tab ? ' is-on' : '') + '" data-tab="' + p.key +
+        '" data-qg-tab aria-selected="' + (p.key === tab ? 'true' : 'false') + '">' + p.name + '</button>';
     });
-    html += '<button class="m-tab' + (tab === 'challenge' ? ' is-on' : '') + '" data-tab="challenge">闯关</button>';
-    html += '<button class="m-tab' + (tab === 'custom' ? ' is-on' : '') + '" data-tab="custom">自定义</button>';
+    html += '<button class="m-tab' + (tab === 'challenge' ? ' is-on' : '') +
+      '" data-tab="challenge" data-qg-tab aria-selected="' + (tab === 'challenge' ? 'true' : 'false') + '">闯关</button>';
+    html += '<button class="m-tab' + (tab === 'custom' ? ' is-on' : '') +
+      '" data-tab="custom" data-qg-tab aria-selected="' + (tab === 'custom' ? 'true' : 'false') + '">自定义</button>';
     tabs.innerHTML = html;
+    refreshGlassTabs('#stats-tabs');
 
     var body = $('stats-body');
     if (tab === 'challenge') {
@@ -1918,6 +2209,7 @@
       var p = presetByKey(tab) || PRESETS[1];
       body.innerHTML = bucketHTML(p.key, p.name + ' · ' + p.rows + '×' + p.cols + ' · ' + p.mines + ' 雷');
     }
+    refreshGlassButtons();
   }
 
   function openStats(tab) {
@@ -2057,13 +2349,23 @@
         });
     });
 
-    // 设置：主题
+    // 设置：明暗主题
     $('theme-seg').addEventListener('click', function (e) {
       var b = e.target.closest('[data-theme]');
       if (!b) return;
       settings.theme = b.dataset.theme;
       Store.saveSettings(settings);
       applyTheme();
+      Sound.play('tap');
+    });
+
+    // 设置：界面材质（默认主题 / 液态玻璃）
+    $('skin-seg').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-skin]');
+      if (!b || b.dataset.skin === settings.skin) return;
+      settings.skin = b.dataset.skin;
+      Store.saveSettings(settings);
+      applySkin(true);
       Sound.play('tap');
     });
 
@@ -2095,6 +2397,7 @@
           settings = Store.loadSettings();
           Sound.setEnabled(settings.sound);
           applyTheme();
+          applySkin(true);
           syncSwitches();
           syncCustomUI();
           renderDifficultyList();
@@ -2122,12 +2425,37 @@
     });
     $('guide-scrim').addEventListener('click', hideGuide);
 
-    $('mode-seg').addEventListener('click', function (e) {
+    // 拖动模式栏时记录当前指向的目标，供玻璃高光实时取色；悬停不触发，避免误改选中色
+    var modeSeg = $('mode-seg');
+    var modeDragging = false;
+    function updateModeDragTarget(e) {
+      var under = document.elementFromPoint(e.clientX, e.clientY);
+      var b = under && under.closest('[data-mode]');
+      if (b) modeSeg.setAttribute('data-drag-target', b.dataset.mode);
+    }
+    modeSeg.addEventListener('pointerdown', function (e) {
+      if (!e.target.closest('[data-mode]')) return;
+      modeDragging = true;
+      updateModeDragTarget(e);
+    });
+    modeSeg.addEventListener('pointermove', function (e) {
+      if (modeDragging) updateModeDragTarget(e);
+    });
+    function clearModeDragTarget() {
+      if (!modeDragging) return;
+      modeDragging = false;
+      modeSeg.removeAttribute('data-drag-target');
+    }
+    window.addEventListener('pointerup', clearModeDragTarget);
+    window.addEventListener('pointercancel', clearModeDragTarget);
+
+    modeSeg.addEventListener('click', function (e) {
       var b = e.target.closest('[data-mode]');
       if (!b) return;
       mode = b.dataset.mode;
       Sound.play('tap');
       syncModeUI();
+      refreshGlassTabs('#mode-seg');
     });
 
     // 结算面板：「重开」重新排雷，「重开本局」保留上一盘雷局
@@ -2231,6 +2559,7 @@
   /* ---------------- 初始化 ---------------- */
   function init() {
     applyTheme();
+    applySkin();
     Sound.setEnabled(settings.sound);
     syncSwitches();
     syncDevUI();

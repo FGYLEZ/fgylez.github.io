@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  window.MS_VERSION = '1.3.0';
+  window.MS_VERSION = '1.4.1';
 
   function report(msg) {
     try {
@@ -22,7 +22,11 @@
   }
 
   window.addEventListener('error', function (e) {
-    if (e && e.message) report(e.message);
+    if (!e || !e.message) return;
+    // 浏览器在 ResizeObserver 回调 churn 时会抛出这条无害通知，
+    // 运行时已用宏任务合并刷新，这里避免再把系统提示弹给用户。
+    if (/ResizeObserver loop/.test(e.message)) return;
+    report(e.message);
   });
   window.addEventListener('unhandledrejection', function (e) {
     var r = e && e.reason;

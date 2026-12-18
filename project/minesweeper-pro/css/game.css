@@ -984,3 +984,5 @@
   font-size: 11.5px;
   color: var(--m-text-3);
 }
+
+/* 液态玻璃主题由 glass/glass.css + css/glass-ui.css 独立绘制，默认主题不受影响。 */

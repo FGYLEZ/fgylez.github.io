@@ -8,6 +8,8 @@
   <title>扫雷Pro · MinesweeperPro</title>
   <link rel="stylesheet" href="css/miuix.css">
   <link rel="stylesheet" href="css/game.css">
+  <link rel="stylesheet" href="glass/glass.css">
+  <link rel="stylesheet" href="css/glass-ui.css">
 </head>
 <body>
 <div class="app" id="app">
@@ -101,14 +103,14 @@
             <button class="m-item m-item--press" role="switch" data-setting="noGuess" aria-checked="false">
               <div class="m-item__main">
                 <div class="m-item__title">无猜模式<span class="m-chip m-chip--success m-chip--xs">推荐</span></div>
-                <div class="m-item__sub" id="noguess-sub">全程靠推理，不用碰运气</div>
+                <div class="m-item__sub" id="noguess-sub">优化布局，尽量让你不需要碰运气</div>
               </div>
               <span class="m-switch" aria-checked="false"></span>
             </button>
             <button class="m-item m-item--press" role="switch" data-setting="guessMode" aria-checked="false">
               <div class="m-item__main">
                 <div class="m-item__title">纯猜模式</div>
-                <div class="m-item__sub" id="guessmode-sub">优化布局，让必须猜的格子更多</div>
+                <div class="m-item__sub" id="guessmode-sub">优化布局，让必须猜的格子更多，受虐狂可以开</div>
               </div>
               <span class="m-switch" aria-checked="false"></span>
             </button>
@@ -128,7 +130,7 @@
             </button>
             <button class="m-item m-item--press" role="switch" data-setting="autoFlag" aria-checked="false">
               <div class="m-item__main">
-                <div class="m-item__title">自动插旗</div>
+                <div class="m-item__title">自动插旗<span class="m-chip m-chip--accent m-chip--xs">轮椅</span></div>
                 <div class="m-item__sub" id="autoflag-sub">翻开安全格后自动标记可推出的雷</div>
               </div>
               <span class="m-switch" aria-checked="false"></span>
@@ -136,7 +138,7 @@
             <button class="m-item m-item--press" role="switch" data-setting="infiniteMode" aria-checked="false">
               <div class="m-item__main">
                 <div class="m-item__title">闯关模式</div>
-                <div class="m-item__sub" id="infinitemode-sub">逐关增雷，最多 999 关</div>
+                <div class="m-item__sub" id="infinitemode-sub">逐关上难度，999 关封顶</div>
               </div>
               <span class="m-switch" aria-checked="false"></span>
             </button>
@@ -150,9 +152,9 @@
             <div class="m-speed-opts" id="speed-opts" hidden>
               <span>倒计时</span>
               <div class="m-seg" id="speed-seg">
-                <button class="m-seg__btn" data-speed="10">10 秒</button>
-                <button class="m-seg__btn is-on" data-speed="20">20 秒</button>
-                <button class="m-seg__btn" data-speed="30">30 秒</button>
+                <button class="m-seg__btn" data-speed="10" data-qg-tab aria-selected="false">10 秒</button>
+                <button class="m-seg__btn is-on" data-speed="20" data-qg-tab aria-selected="true">20 秒</button>
+                <button class="m-seg__btn" data-speed="30" data-qg-tab aria-selected="false">30 秒</button>
               </div>
             </div>
             <button class="m-item m-item--press" role="switch" data-setting="hellMode" aria-checked="false">
@@ -218,7 +220,7 @@
         <div class="hud__mix-item"><b id="mix-double">0</b><small>双雷</small></div>
         <div class="hud__mix-item"><b id="mix-triple">0</b><small>三雷</small></div>
       </div>
-      <button class="hud__face" id="btn-face" aria-label="重新开始" title="重新开始">🙂</button>
+      <button class="hud__face" id="btn-face" aria-label="重新开始" title="重新开始"><span id="btn-face-emoji" data-qg-glyph>🙂</span></button>
       <div class="hud__capsule" id="hud-time">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="color:var(--m-primary)"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
         <div class="hud__txt"><b id="time-text">00:00</b><small id="time-label">已用时间</small></div>
@@ -244,15 +246,15 @@
         <small class="winrate__detail" id="winrate-detail">待猜 -- 格 · -- 雷</small>
       </div>
       <div class="mode-bar" id="mode-seg">
-        <button class="mode-btn is-on" data-mode="dig">
+        <button class="mode-btn is-on" data-mode="dig" data-qg-tab aria-selected="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5l4 4M4 20l1.2-4.6L15.6 5a2.1 2.1 0 0 1 3 3L8.6 18.8z"/></svg>
           <span>翻开</span>
         </button>
-        <button class="mode-btn" data-mode="flag">
+        <button class="mode-btn" data-mode="flag" data-qg-tab aria-selected="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4h11l-2.6 4L17 12H6"/></svg>
           <span>插旗</span>
         </button>
-        <button class="mode-btn" data-mode="question">
+        <button class="mode-btn" data-mode="question" data-qg-tab aria-selected="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9a3 3 0 1 1 4.2 2.8c-.8.4-1.2 1-1.2 2"/><circle cx="12" cy="17.5" r=".6" fill="currentColor"/></svg>
           <span>问号</span>
         </button>
@@ -338,7 +340,7 @@
       <button class="m-btn m-btn--ghost" id="btn-result-home">主页</button>
       <button class="m-btn m-btn--ghost" id="btn-result-rank">排行</button>
       <button class="m-btn m-btn--ghost" id="btn-result-new">重开</button>
-      <button class="m-btn m-btn--primary" id="btn-result-replay">重开本局</button>
+      <button class="m-btn m-btn--primary" id="btn-result-replay"><span id="btn-result-replay-label" data-qg-glyph>重开本局</span></button>
       <button class="m-btn m-btn--primary" id="btn-result-next" hidden>下一关</button>
       <button class="m-btn m-btn--primary" id="btn-result-settle" hidden>结算</button>
     </div>
@@ -408,11 +410,20 @@
     </div>
     <div class="m-sheet__body">
       <h3 class="m-section">外观</h3>
-      <div class="m-card" style="padding:12px">
-        <div class="m-seg" id="theme-seg">
-          <button class="m-seg__btn" data-theme="auto">跟随系统</button>
-          <button class="m-seg__btn" data-theme="light">浅色</button>
-          <button class="m-seg__btn" data-theme="dark">深色</button>
+      <div class="m-card appearance-card" style="padding:12px">
+        <div class="appearance-frame">
+          <div class="m-seg" id="theme-seg">
+            <button class="m-seg__btn" data-theme="auto" data-qg-tab aria-selected="false">跟随系统</button>
+            <button class="m-seg__btn" data-theme="light" data-qg-tab aria-selected="false">浅色</button>
+            <button class="m-seg__btn" data-theme="dark" data-qg-tab aria-selected="false">深色</button>
+          </div>
+        </div>
+        <p class="m-hint">界面材质</p>
+        <div class="appearance-frame">
+          <div class="m-seg" id="skin-seg">
+            <button class="m-seg__btn" data-skin="default" data-qg-tab aria-selected="true">默认主题</button>
+            <button class="m-seg__btn" data-skin="glass" data-qg-tab aria-selected="false">液态玻璃</button>
+          </div>
         </div>
       </div>
 
@@ -445,7 +456,7 @@
       <div class="m-about" id="about-card">
         <b>扫雷Pro</b>
         <span>MinesweeperPro</span>
-        <span class="m-about__ver">版本 V1.4.0</span>
+        <span class="m-about__ver">版本 V1.4.1</span>
       </div>
 
       <div id="dev-wrap" hidden>
@@ -501,9 +512,9 @@
       <h3 id="dialog-title">提示</h3>
       <p id="dialog-text"></p>
       <div class="m-dialog__actions">
-        <button class="m-btn m-btn--ghost m-btn--sm" id="dialog-cancel">取消</button>
-        <button class="m-btn m-btn--ghost m-btn--sm" id="dialog-alt" hidden>保留雷局</button>
-        <button class="m-btn m-btn--primary m-btn--sm" id="dialog-ok">确定</button>
+        <button class="m-btn m-btn--ghost m-btn--sm" id="dialog-cancel"><span id="dialog-cancel-label" data-qg-glyph>取消</span></button>
+        <button class="m-btn m-btn--ghost m-btn--sm" id="dialog-alt" hidden><span id="dialog-alt-label" data-qg-glyph>保留雷局</span></button>
+        <button class="m-btn m-btn--primary m-btn--sm" id="dialog-ok"><span id="dialog-ok-label" data-qg-glyph>确定</span></button>
       </div>
     </div>
   </div>
@@ -525,6 +536,12 @@
 <script src="js/game.js"></script>
 <script src="js/minefile.js"></script>
 <script src="js/statsfile.js"></script>
+<script src="glass/core.js"></script>
+<script src="glass/button.js"></script>
+<script src="glass/tabs.js"></script>
+<script src="glass/track.js"></script>
+<script src="glass/switch.js"></script>
+<script src="glass/slider.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
 </body>

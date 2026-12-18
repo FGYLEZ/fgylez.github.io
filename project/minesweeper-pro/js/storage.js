@@ -30,6 +30,7 @@
     autoFlag: false,      // 自动插旗：翻开后标记逻辑必然的雷
     infiniteMode: false,  // 闯关模式：逐关递增雷数（内部沿用 infiniteMode 键名）
     theme: 'auto',        // auto | light | dark
+    skin: 'default',      // default | glass：界面材质，独立于明暗主题
     devMode: false,       // 开发者模式：连点版本号解锁，解锁后可关闭
     difficulty: 'easy',
     custom: { rows: 12, cols: 12, mines: 20, single: 10, double: 5, triple: 0 }
@@ -68,6 +69,7 @@
         if (typeof s[k] === typeof DEFAULT_SETTINGS[k]) out[k] = s[k];
       });
       if ([10, 20, 30].indexOf(out.speedSeconds) < 0) out.speedSeconds = 20;
+      if (['default', 'glass'].indexOf(out.skin) < 0) out.skin = 'default';
       // 复雷与插旗 0 容错互斥；地狱模式自身包含零容错，不受此限
       if (out.multiMine && out.zeroTolerance && !out.hellMode) out.zeroTolerance = false;
       if (s.custom && typeof s.custom === 'object') {
