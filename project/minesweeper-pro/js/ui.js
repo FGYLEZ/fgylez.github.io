@@ -352,7 +352,10 @@
     mountGlassButtons();
     GLASS_TAB_SELECTORS.forEach(function (sel) {
       var el = document.querySelector(sel);
-      if (el && !Glass.get(el)) Glass.tabs(el, glassTabConfig(sel));
+      if (el && !Glass.get(el)) {
+        Glass.tabs(el, glassTabConfig(sel));
+        enableTabsDragScroll(el);
+      }
     });
     Array.prototype.forEach.call(document.querySelectorAll('.m-range'), function (el) {
       if (!Glass.get(el)) Glass.slider(el);
@@ -361,9 +364,39 @@
     syncSwitches();
   }
 
+  /** 标签栏横向溢出时支持鼠标按住拖动滚动（触屏/滚轮由 CSS overflow 原生处理）。
+   *  玻璃 pill 手势在溢出时已放行指针，这里接管横向拖拽；位移超阈值后屏蔽误触点击。 */
+  function enableTabsDragScroll(el) {
+    if (!el || el.__qgDragScroll) return;
+    var st = { down: false, x: 0, left: 0, moved: false };
+    el.__qgDragScroll = st;
+    el.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      st.down = true; st.x = e.clientX; st.left = el.scrollLeft; st.moved = false;
+    }, true);
+    el.addEventListener('pointermove', function (e) {
+      if (!st.down) return;
+      var dx = e.clientX - st.x;
+      if (!st.moved && Math.abs(dx) < 5) return;
+      st.moved = true;
+      el.scrollLeft = st.left - dx;
+    }, true);
+    var end = function () { st.down = false; };
+    el.addEventListener('pointerup', end, true);
+    el.addEventListener('pointercancel', end, true);
+    // 拖拽结束后屏蔽这一次 click，避免松手误选标签
+    el.addEventListener('click', function (e) {
+      if (st.moved) { st.moved = false; e.stopPropagation(); e.preventDefault(); }
+    }, true);
+  }
+
   function unmountGlassControls() {
     if (!glassMounted) return;
     if (Glass) Glass.destroy();
+    Array.prototype.forEach.call(document.querySelectorAll('.qg-tabs'), function (el) {
+      if (el.__qgDragScroll) { delete el.__qgDragScroll; }
+    });
     restoreGlassRows();
     glassButtons.forEach(unmarkGlassGlyphs);
     glassButtons = [];

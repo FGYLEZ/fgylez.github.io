@@ -83,9 +83,13 @@
       const previous=chosen?.node;
       rect=el.getBoundingClientRect();
       const before=el.clientLeft,top=el.clientTop;
+      // 镜片是宿主的绝对定位子元素，会随滚动内容一起平移。
+      // 因此标签坐标必须加上 scrollLeft 转成「内容坐标」，滚动时镜片才能与标签保持对齐；
+      // 若沿用视口坐标，滚动后镜片会因容器平移 + 坐标重算产生双倍偏移。
+      const scrollX=el.scrollLeft||0,scrollY=el.scrollTop||0;
       items=children().map((node,index)=>{
         const b=node.getBoundingClientRect();
-        return {node,index,cx:b.left-rect.left-before+b.width/2,w:b.width,h:b.height,top:b.top-rect.top-top}
+        return {node,index,cx:b.left-rect.left-before+b.width/2+scrollX,w:b.width,h:b.height,top:b.top-rect.top-top+scrollY}
       });
       available=items.filter(it=>it.w&&it.h&&!q.off(it.node)).sort((a,b)=>a.cx-b.cx);
       origin=available[0]?.cx??0;stride=Math.max(1,available[0]?.w||1);
@@ -119,6 +123,10 @@
     q.gesture(m,el,{
       start(e,p){
         if(e.target.closest('[data-qg-action],.qg-button'))return false;
+        // 容器出现横向溢出时，把指针交还给浏览器做原生滚动：
+        // 组件自带的 pill 拖动手势会 preventDefault + 捕获指针，触屏/触控板横滑将失效，
+        // 导致超出边界的选项既滚不到也选不到。滚动到位后点击仍由下方 click 处理负责选中。
+        if(el.scrollWidth>el.clientWidth+1)return false;
         m.measure();
         if(!available.length||items.some(it=>it.node.contains(e.target)&&q.off(it.node)))return false;
         const t=u(e),near=closest(t,chosen);
