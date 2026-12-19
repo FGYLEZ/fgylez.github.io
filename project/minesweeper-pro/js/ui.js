@@ -61,6 +61,7 @@
   var challengeRunId = '';    // 当前闯关序列 ID（排行按序列更新）
   var challengeRunRecorded = false;
   var glassMounted = false;   // 青音液态玻璃是否已挂载
+  var scrollPerfBound = false; // 滚动性能降级监听是否已绑定（只绑一次）
   var glassRows = [];         // 玻璃主题下由开关行临时生成的原生控件记录
   var glassButtons = [];      // 已挂载玻璃按钮，便于动态重绘时释放失效实例
   var glassGlyphs = [];       // 按钮文字的跟随位移包装，切回默认主题时完整还原
@@ -418,9 +419,26 @@
     return { items: '[data-qg-tab]', keyboard: true, highlight: false, getSelected: get };
   }
 
+  /** 滚动期间临时关闭滚动容器内的实时背景模糊，避免滑动卡顿。
+   *  用事件委托绑在 document 上，passive 监听，不阻塞滚动。 */
+  function bindScrollPerf() {
+    if (scrollPerfBound) return;
+    scrollPerfBound = true;
+    var timer = 0;
+    document.addEventListener('scroll', function () {
+      if (settings.skin !== 'glass') return;
+      var root = document.documentElement;
+      if (!root.classList.contains('qg-scrolling')) root.classList.add('qg-scrolling');
+      clearTimeout(timer);
+      timer = setTimeout(function () { root.classList.remove('qg-scrolling'); }, 140);
+    }, true); // capture：捕获 .m-scroll 等内部容器的滚动
+  }
+
   function syncGlass() {
     if (!Glass) return;
+    bindScrollPerf();
     if (settings.skin !== 'glass') {
+      document.documentElement.classList.remove('qg-scrolling');
       unmountGlassControls();
       return;
     }
@@ -582,7 +600,6 @@
         '" data-key="' + p.key + '" data-qg-tab aria-selected="' + (settings.difficulty === p.key ? 'true' : 'false') + '">' +
         '<span class="m-dot ' + p.cls + '">' + p.icon + '</span>' +
         '<span class="m-item__main"><span class="m-item__title">' + p.name + '</span>' +
-        '<span class="m-item__desc">' + p.desc + '</span>' +
         '<span class="m-item__meta">' + meta + '</span></span>' +
         '<span class="m-check">' + CHECK_SVG + '</span></button>';
     });
@@ -597,7 +614,6 @@
       '" data-key="custom" data-qg-tab aria-selected="' + (settings.difficulty === 'custom' ? 'true' : 'false') + '">' +
       '<span class="m-dot d-custom">' + ICON.sliders + '</span>' +
       '<span class="m-item__main"><span class="m-item__title">自定义</span>' +
-      '<span class="m-item__desc">自己设定棋盘大小和雷数</span>' +
       '<span class="m-item__meta">' + cmeta + '</span></span>' +
       '<span class="m-check">' + CHECK_SVG + '</span></button>';
     host.innerHTML = html;
@@ -1091,10 +1107,12 @@
       }
     }
     if (!hasClue) return; // 没有任何数字约束时无需启动求解器
+    // 只用「零值展开 + 单约束」这类玩家肉眼可直接推理的规则：
+    // 不插需要成对约束/全局/连通分量枚举才能推出的雷，避免自动插旗"替玩家想太多"。
     var r = Solver.analyzeVisible({
       rows: game.rows, cols: game.cols, mine: game.mine, adj: adj,
       state: state, totalMines: game.mines, nb: game.nb, nodeCap: 12000,
-      wantState: true
+      wantState: true, basicOnly: true
     });
     if (r.invalid) return;
     var marked = 0;

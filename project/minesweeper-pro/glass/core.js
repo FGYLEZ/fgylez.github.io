@@ -79,7 +79,7 @@
   const redraw=()=>{for(const entry of all)entry.refresh()};
   // Use one frame timestamp for neighboring controls, including re-grabs during release.
   const ticks=new Set();
-  let raf=0,previous=null,attached=false;
+  let raf=0,previous=null,attached=false,scrollRaf=0;
   function request(fn){
     ticks.add(fn);
     if(!raf)raf=requestAnimationFrame(run);
@@ -116,10 +116,26 @@
       mediaSize.observe(signal);
     }else if(!enabled){
       watch.clearMediaTimer?.();
+      watch.clearScroll?.();
       mediaSize?.disconnect();signal?.remove();mediaSize=signal=null;
     }
-    for(const [target,type] of [[global,'resize'],[global,'pageshow'],[document,'visibilitychange'],[document,'scroll'],[night,'change'],[reduce,'change']])
+    for(const [target,type] of [[global,'resize'],[global,'pageshow'],[document,'visibilitychange'],[night,'change'],[reduce,'change']])
       target[enabled?'addEventListener':'removeEventListener'](type,redraw,true);
+    // 滚动节流：滚动事件高频触发，同步 redraw 全部实例会造成滑动卡顿。
+    // 用 passive 监听 + rAF 合并，并且只刷新当前落在视口内的实例。
+    const onScroll=()=>{ if(scrollRaf)return; scrollRaf=requestAnimationFrame(()=>{
+      scrollRaf=0;
+      for(const entry of all){
+        const host=entry.host||entry.el;
+        if(!host||!host.isConnected)continue;
+        const r=host.getBoundingClientRect();
+        if(r.bottom<-64||r.top>(global.innerHeight||0)+64||r.right<-64||r.left>(global.innerWidth||0)+64)continue;
+        entry.refresh();
+      }
+    }); };
+    if(enabled)document.addEventListener('scroll',onScroll,true);
+    else document.removeEventListener('scroll',onScroll,true);
+    watch.clearScroll=()=>{ if(scrollRaf){cancelAnimationFrame(scrollRaf);scrollRaf=0} };
   }
   const q={version:'2.0.0', Spring,Press,clamp,off,
     configure(options={}){settings={...settings,...options};redraw()},
@@ -148,7 +164,9 @@
           if(m.cfg.reduced){
             m.step?.(0);for(const s of springs)s.reset(s.t);
           } else {
-            const n=Math.max(1,Math.ceil(dt*240));
+            // 限制子步数：掉帧时 dt 变大，若不设上限每个实例每帧要跑 10 次迭代，
+            // 多实例叠加会进一步拖慢帧率形成恶性循环。上限 4 步观感几乎不变。
+            const n=Math.min(4,Math.max(1,Math.ceil(dt*240)));
             for(let j=0;j<n;j++){m.step?.(dt/n);for(const s of springs)s.step(dt/n)}
             for(const s of springs)if(s.settle())moving=true;
           }

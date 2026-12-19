@@ -66,8 +66,8 @@ html[data-skin="glass"] .m-toast {
   background: var(--g-panel);
   border: 1px solid var(--g-stroke);
   box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow);
-  -webkit-backdrop-filter: blur(12px) saturate(140%);
-  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(135%);
+  backdrop-filter: blur(10px) saturate(135%);
 }
 
 /* 深色主题原 toast 是浅底深字，玻璃底为深底时必须同步改为亮字 */
@@ -87,14 +87,14 @@ html[data-skin="glass"] .board {
 
 html[data-skin="glass"] .m-scrim {
   background: color-mix(in srgb, var(--m-bg) 44%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(120%);
-  backdrop-filter: blur(14px) saturate(120%);
+  -webkit-backdrop-filter: blur(10px) saturate(115%);
+  backdrop-filter: blur(10px) saturate(115%);
 }
 
 html[data-skin="glass"] .m-dialog {
   background: color-mix(in srgb, var(--m-bg) 40%, transparent);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 
 /* ---------------- 卡片与列表 ---------------- */
@@ -154,8 +154,8 @@ html[data-skin="glass"] .appearance-card {
   background: var(--g-panel);
   border: 1px solid var(--g-stroke);
   box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow);
-  -webkit-backdrop-filter: blur(12px) saturate(140%);
-  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(135%);
+  backdrop-filter: blur(10px) saturate(135%);
 }
 
 html[data-skin="glass"] .appearance-frame {
@@ -196,8 +196,8 @@ html[data-skin="glass"] .qg-host.qg-button > .qg-lens.qg-button {
   background: var(--g-panel-strong) !important;
   border: 1px solid var(--g-stroke);
   box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow) !important;
-  -webkit-backdrop-filter: blur(10px) saturate(145%) !important;
-  backdrop-filter: blur(10px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(140%) !important;
+  backdrop-filter: blur(8px) saturate(140%) !important;
 }
 
 html[data-skin="glass"] .qg-host.qg-button.m-btn--primary > .qg-lens.qg-button {
@@ -624,4 +624,20 @@ html[data-skin="glass"][data-theme="dark"] .qg-lens:not(.qg-rendered) {
   html[data-skin="glass"] .mode-btn {
     transition: none;
   }
+}
+
+/* ---------------- 滚动性能优化 ----------------
+ * 滑动时 backdrop-filter 会在每一帧重新采样背景，是滚动卡顿的主因。
+ * 滚动期间把这层实时模糊降级为静态半透明底色，观感几乎不变，
+ * 但避免高频重采样；停止滚动后由 JS 移除 qg-scrolling 恢复完整玻璃。 */
+html[data-skin="glass"].qg-scrolling .m-scroll,
+html[data-skin="glass"].qg-scrolling .m-scroll *,
+html[data-skin="glass"].qg-scrolling .m-sheet__body,
+html[data-skin="glass"].qg-scrolling .m-sheet__body * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-skin="glass"] .m-scroll,
+html[data-skin="glass"] .m-sheet__body {
+  contain: layout style;
 }

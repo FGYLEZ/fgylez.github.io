@@ -356,7 +356,7 @@
    * @returns {ctx.res} {solved, invalid, state, unknown, rounds}
    *   注意：state 是 ctx 内部缓冲，下一次 solveCtx 会覆盖它
    */
-  function solveCtx(ctx, mine, adj, nb, start, totalMines, nodeCap, init) {
+  function solveCtx(ctx, mine, adj, nb, start, totalMines, nodeCap, init, basicOnly) {
     const N = ctx.N;
     const state = ctx.state;
     const stack = ctx.stack;
@@ -479,6 +479,9 @@
       }
       if (invalid) return fail(rounds);
       if (progressed) { flush(); continue; }
+      // basicOnly：只做玩家肉眼可直接推理的「零值展开 + 单约束」，
+      // 遇到需要组合推理的局面即停，不再用成对约束/全局/枚举推出隐藏雷。
+      if (basicOnly) break;
 
       /* ---- 3) 成对约束规则 ---- */
       if (ctx.stamp > 1e9) { stA.fill(0); stB.fill(0); ctx.stamp = 0; }
@@ -730,7 +733,8 @@
     const rows = o.rows, cols = o.cols;
     const ctx = visibleCtx(rows, cols);
     const nb = o.nb || neighborsOf(rows, cols);
-    const r = solveCtx(ctx, o.mine, o.adj, nb, -1, o.totalMines, o.nodeCap || 12000, { state: o.state });
+    const r = solveCtx(ctx, o.mine, o.adj, nb, -1, o.totalMines, o.nodeCap || 12000,
+      { state: o.state }, !!o.basicOnly);
     let knownSafe = 0;
     if (o.wantState) {
       for (let i = 0; i < ctx.N; i++) if (r.state[i] === 1) knownSafe++;
@@ -767,8 +771,12 @@
   function placeRandomFast(pool, count, mine, rng) {
     const swaps = new Array(count);
     mine.fill(0);
+    // 必须从「整个候选池」中取 count 个：洗牌范围用 pool.length 而非 count。
+    // 若误用 count，只会在 pool 固定的前 count 格（通常是首行）里洗牌，
+    // 导致雷永远挤在第一行/一列（无猜模式一字排列的根因）。
+    const len = pool.length;
     for (let k = 0; k < count; k++) {
-      const j = k + Math.floor(rng() * (count - k));
+      const j = k + Math.floor(rng() * (len - k));
       if (j !== k) {
         const t = pool[k]; pool[k] = pool[j]; pool[j] = t;
       }
@@ -918,6 +926,36 @@
     return zone;
   }
 
+  /**
+   * 雷区聚集度评分（越大越聚集），用于拒绝「一字排列 / 全挤一团」的退化解。
+   * 退化解虽然逻辑上无猜（数字连成一片极易推理），但观感极差。
+   * 评分 = 最大单行雷占比 + 最大单列雷占比 + 相邻雷对占比，三项均在 0~1 附近。
+   * 复用传入的 rowCount/colCount 缓冲，避免每次求解分配。
+   */
+  function clumpScore(mine, rows, cols, mines, rowCount, colCount) {
+    rowCount.fill(0); colCount.fill(0);
+    let adjPairs = 0;
+    for (let i = 0; i < mine.length; i++) {
+      if (!mine[i]) continue;
+      const r = (i / cols) | 0, c = i % cols;
+      rowCount[r]++; colCount[c]++;
+      const right = c + 1 < cols && mine[i + 1];
+      const down = r + 1 < rows && mine[i + cols];
+      const diagDR = r + 1 < rows && c + 1 < cols && mine[i + cols + 1];
+      const diagDL = r + 1 < rows && c > 0 && mine[i + cols - 1];
+      if (right) adjPairs++;
+      if (down) adjPairs++;
+      if (diagDR) adjPairs++;
+      if (diagDL) adjPairs++;
+    }
+    let maxRow = 0, maxCol = 0;
+    for (let r = 0; r < rows; r++) if (rowCount[r] > maxRow) maxRow = rowCount[r];
+    for (let c = 0; c < cols; c++) if (colCount[c] > maxCol) maxCol = colCount[c];
+    // 相邻雷对上限：8 邻域可能有 4 个方向重复计，正常随机布局远低于满值
+    const pairRatio = mines > 1 ? adjPairs / (mines * 2) : 0;
+    return maxRow / mines + maxCol / mines + pairRatio;
+  }
+
   /** 无猜可生成密度上限（实测标定，见 tools/tune.js） */
   var MAX_NOGUESS_DENSITY = 0.36;
 
@@ -968,6 +1006,12 @@
     const bestState = new Uint8Array(N);
     const bestFront = new Uint8Array(N);
     let haveBest = false;
+    // 分散度：优先返回雷分布自然的无猜局，避免「一字排列」这种极易推理但观感极差的退化解
+    const rowCount = new Int32Array(rows), colCount = new Int32Array(cols);
+    // 分散度阈值：随机自然局约 0.8，一字排列约 1.5+；留出余量取 1.15
+    const CLUMP_LIMIT = 1.15;
+    let bestSolvedMine = null;      // 已求解候选中分散度最好的布局
+    let bestSolvedScore = Infinity;
 
     const t0 = Date.now();
     let attempts = 0;
@@ -980,7 +1024,16 @@
 
       computeAdj(mine, nb, adj);
       let res = solveCtx(ctx, mine, adj, nb, start, mines, nodeCap);
-      if (res.solved) return finish({ ok: true, mine: mine, done: true });
+      if (res.solved) {
+        const score = clumpScore(mine, rows, cols, mines, rowCount, colCount);
+        if (score <= CLUMP_LIMIT) return finish({ ok: true, mine: mine, done: true });
+        // 一字排列的退化解：记为候选，继续找更自然的布局
+        if (score < bestSolvedScore) {
+          bestSolvedScore = score;
+          if (!bestSolvedMine) bestSolvedMine = new Uint8Array(N);
+          bestSolvedMine.set(mine);
+        }
+      }
       if (res.invalid) return finish({ ok: false, mine: mine, done: false });
 
       let best = res.unknown;
@@ -995,7 +1048,17 @@
         const k = stagnant >= 14 ? 3 : (stagnant >= 5 ? 2 : 1);
         if (!mutate(ctx, mine, zoneMask, rng, k, adj, nb)) break;
         res = solveCtx(ctx, mine, adj, nb, start, mines, nodeCap);
-        if (res.solved) return finish({ ok: true, mine: mine, done: true });
+        if (res.solved) {
+          const score = clumpScore(mine, rows, cols, mines, rowCount, colCount);
+          if (score <= CLUMP_LIMIT) return finish({ ok: true, mine: mine, done: true });
+          if (score < bestSolvedScore) {
+            bestSolvedScore = score;
+            if (!bestSolvedMine) bestSolvedMine = new Uint8Array(N);
+            bestSolvedMine.set(mine);
+          }
+          // 不加 stagnant：继续搜索更分散的解，而非停留在这个退化解上
+          continue;
+        }
         if (res.invalid) {
           mine.set(bestMine);
           adj.set(bestAdj);
@@ -1029,6 +1092,8 @@
     }
 
     function freeze(m) { return m ? m.slice() : null; }
+    // 兜底：宁可返回一个略微聚集但确实无猜的布局，也不要返回未解完的棋盘
+    function fallbackMine() { return bestSolvedMine || lastMine; }
 
     function run() {
       const slice = Date.now();
@@ -1040,7 +1105,9 @@
         lastMine = out.mine;
         if (Date.now() - slice > 40) {
           if (Date.now() - t0 > budgetMs) {
-            return { ok: false, mine: freeze(lastMine), attempts: attempts, ms: Date.now() - t0, reason: 'timeout' };
+            const used = !!bestSolvedMine;
+            return { ok: used, mine: freeze(fallbackMine()), attempts: attempts, ms: Date.now() - t0,
+              reason: used ? 'ok-dense' : 'timeout' };
           }
           if (onProgress) {
             try { onProgress({ attempts: attempts, ms: Date.now() - t0 }); } catch (e) { /* ignore */ }
@@ -1048,7 +1115,9 @@
           return null; // 让出主线程
         }
       }
-      return { ok: false, mine: freeze(lastMine), attempts: attempts, ms: Date.now() - t0, reason: 'max-attempts' };
+      const used = !!bestSolvedMine;
+      return { ok: used, mine: freeze(fallbackMine()), attempts: attempts, ms: Date.now() - t0,
+        reason: used ? 'ok-dense' : 'max-attempts' };
     }
 
     while (true) {
