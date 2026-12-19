@@ -123,21 +123,29 @@
     q.gesture(m,el,{
       start(e,p){
         if(e.target.closest('[data-qg-action],.qg-button'))return false;
-        // 容器出现横向溢出时，把指针交还给浏览器做原生滚动：
-        // 组件自带的 pill 拖动手势会 preventDefault + 捕获指针，触屏/触控板横滑将失效，
-        // 导致超出边界的选项既滚不到也选不到。滚动到位后点击仍由下方 click 处理负责选中。
-        if(el.scrollWidth>el.clientWidth+1)return false;
+        const overflow=el.scrollWidth>el.clientWidth+1;
+        const touch=e.pointerType==='touch';
+        // 鼠标在溢出标签栏上的拖动交给 enableTabsDragScroll 做内容滚动；
+        // 触屏则保留按压反馈，但不能 preventDefault —— 否则横向滑动无法滚出界面外的按钮。
+        if(overflow&&!touch)return false;
         m.measure();
         if(!available.length||items.some(it=>it.node.contains(e.target)&&q.off(it.node)))return false;
         const t=u(e),near=closest(t,chosen);
         const pick=Math.abs(t-pos.x)<.51?pos.x:near.x;
-        hold={offset:t-pick,from:chosen};
+        hold={offset:t-pick,from:chosen,nativeScroll:overflow&&touch};
         press.tune(28,.78);press.t=1;
         pos.tune(39*m.cfg.follow,.86);width.tune(39,.86);
         pos.t=pick;width.t=near.w;
-        e.preventDefault();suppressed=false;
+        if(!hold.nativeScroll)e.preventDefault();
+        suppressed=false;
       },
-      move(e,p,dx){
+      move(e,p,dx,dy){
+        if(!hold)return;
+        // 触屏横向滑动超过阈值即判定为「查看后面的按钮」，交还浏览器原生滚动，
+        // 同时取消本次按压，避免松手误选；轻微的按下拖动仍保留玻璃跟随效果。
+        if(hold.nativeScroll&&Math.abs(dx)>8&&Math.abs(dx)>Math.abs(dy)*1.2){
+          m.cancel();return;
+        }
         const t=u(e)-hold.offset*Math.max(0,1-Math.abs(dx)/stride*2);
         const bounded=q.clamp(t,available[0].x,available[available.length-1].x);
         pos.t=bounded+.18*Math.tanh(t-bounded);

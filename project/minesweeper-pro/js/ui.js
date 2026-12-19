@@ -44,6 +44,7 @@
   var saveTimer = null;
   var mode = 'dig';
   var statsTab = 'easy';
+  var statsSwitchTimer = 0;  // 统计子页切换动画计时器，连点时只保留最后一次
   var deleteTargetKey = '';
   var ptr = null;
   var lastResultKey = null;
@@ -64,6 +65,8 @@
   var scrollPerfBound = false; // 滚动性能降级监听是否已绑定（只绑一次）
   var glassRows = [];         // 玻璃主题下由开关行临时生成的原生控件记录
   var glassButtons = [];      // 已挂载玻璃按钮，便于动态重绘时释放失效实例
+  var glassLabels = [];       // 已挂载玻璃标签（HUD / 胜率）
+  var hudMultiState = null;   // 复雷胶囊上一次的可见状态，避免每次刷新都触发镜片重测
   var glassGlyphs = [];       // 按钮文字的跟随位移包装，切回默认主题时完整还原
 
   /* ---------------- 工具 ---------------- */
@@ -204,6 +207,7 @@
     '.dev-tool', '#dev-level-prev', '#dev-level-go', '#dev-level-next'
   ];
   var GLASS_TAB_SELECTORS = ['#skin-seg', '#theme-seg', '#speed-seg', '#mode-seg', '#stats-tabs'];
+  var GLASS_LABEL_SELECTORS = ['#hud-mines', '#hud-mix', '#hud-time', '#winrate'];
 
   function copyAttributes(from, to) {
     Array.prototype.forEach.call(from.attributes, function (a) {
@@ -312,6 +316,16 @@
     });
   }
 
+  /** HUD 与胜率标签挂载轻量玻璃实例：只有按压/拖动反馈，不做背景采样 */
+  function mountGlassLabels() {
+    GLASS_LABEL_SELECTORS.forEach(function (sel) {
+      var el = document.querySelector(sel);
+      if (!el || Glass.get(el)) return;
+      Glass.label(el);
+      glassLabels.push(el);
+    });
+  }
+
   function refreshGlassButtons() {
     if (!Glass || settings.skin !== 'glass') return;
     setTimeout(function () {
@@ -351,6 +365,7 @@
       if (!Glass.get(el)) Glass.switch(el);
     });
     mountGlassButtons();
+    mountGlassLabels();
     GLASS_TAB_SELECTORS.forEach(function (sel) {
       var el = document.querySelector(sel);
       if (el && !Glass.get(el)) {
@@ -401,6 +416,8 @@
     restoreGlassRows();
     glassButtons.forEach(unmarkGlassGlyphs);
     glassButtons = [];
+    glassLabels = [];
+    hudMultiState = null;
     glassGlyphs = [];
     glassMounted = false;
     syncSwitches();
@@ -431,7 +448,7 @@
       if (!root.classList.contains('qg-scrolling')) root.classList.add('qg-scrolling');
       clearTimeout(timer);
       timer = setTimeout(function () { root.classList.remove('qg-scrolling'); }, 140);
-    }, true); // capture：捕获 .m-scroll 等内部容器的滚动
+    }, { capture: true, passive: true }); // 捕获 .m-scroll 等内部容器的滚动，且不阻塞滚动
   }
 
   function syncGlass() {
@@ -551,6 +568,7 @@
       home.classList.add('is-back');
       gm.classList.remove('is-back');
       gm.classList.add('is-active');
+      refreshGlassIn(gm);
     } else {
       gm.classList.remove('is-active');
       gm.classList.add('is-back');
@@ -805,7 +823,13 @@
       setSwitchState(els[i], v);
     }
     var wr = $('winrate');
-    if (wr) wr.hidden = !settings.showWinRate;
+    if (wr) {
+      wr.hidden = !settings.showWinRate;
+      if (!wr.hidden && Glass && glassMounted) {
+        var wrGlass = Glass.get(wr);
+        if (wrGlass) wrGlass.refresh();
+      }
+    }
     var speedBtns = document.querySelectorAll('#speed-seg .m-seg__btn');
     for (var j = 0; j < speedBtns.length; j++) {
       speedBtns[j].setAttribute('aria-selected',
@@ -1047,6 +1071,7 @@
 
     var guess, mineLeft, suffix;
     var analyzed = false;
+    var uncertain = false; // 求解器未能完全判定歧义区，需要折扣，避免虚高
 
     if (game.multiMine) {
       // 复雷以「雷格」为单位：三档剩余按 mineMix 减去有效旗，无效旗退回待猜
@@ -1061,13 +1086,16 @@
       var bufs = solverBuffers(game.N);
       var state = bufs.state, adj = bufs.adj;
       state.fill(0);
-      // 求解器只在格子被逻辑推定为安全后才读取其数字，等价于玩家逐步翻开后的可见信息；
-      // 未翻开格不参与约束，因此沿用完整 adj 不会泄露信息，却能继续用新推出的数字推理。
-      adj.set(game.adj);
+      // 与自动插旗一致：胜率也必须站在「玩家当前实际可见」的信息上。
+      // 只有真正翻开的格子才有可见数字；未翻开格 adj=-1，求解器不会读取它的数字，
+      // 避免把逻辑推定安全的隐藏格当已知，虚增 knownMines、高估胜率。
+      adj.fill(-1);
       for (var k = 0; k < game.N; k++) {
-        if (game.cells[k] === Game.REVEALED) state[k] = 1;
+        if (game.cells[k] === Game.REVEALED) { state[k] = 1; adj[k] = game.adj[k]; }
         else if (validFlagAt(k)) state[k] = 2;
       }
+      // 不用 basicOnly：全局规则（剩余雷数=0 或=未知格数）是玩家可做的直接推理，
+      // 插旗后据此得出"剩余全安全"才符合直觉。信息泄露已由上面的 adj=-1 阻止。
       var r = Solver.analyzeVisible({
         rows: game.rows, cols: game.cols, mine: game.mine, adj: adj,
         state: state, totalMines: game.mines, nb: game.nb, nodeCap: 8000
@@ -1075,8 +1103,9 @@
       if (!r.invalid) {
         guess = r.unknown;
         mineLeft = Math.max(0, game.mines - r.knownMines);
+        uncertain = guess > 0 && !r.solved;
         // 求解器未完全求解时仍可能有雷藏在待猜格里，不能因已找到全部雷就报 100%
-        if (guess > 0 && !r.solved) mineLeft = Math.max(1, mineLeft);
+        if (uncertain) mineLeft = Math.max(1, mineLeft);
         analyzed = true;
       }
     }
@@ -1087,7 +1116,16 @@
     }
 
     var safe = Math.max(0, guess - mineLeft);
-    setWinRate(guess > 0 ? safe / guess : 1, guess, mineLeft, suffix);
+    var rate = guess > 0 ? safe / guess : 1;
+    // 未完全求解时，歧义区里仍有雷且玩家需连续避开，简单占比会虚高：
+    // 用「连续挖到全部安全格」的几何平均做温和折扣，歧义区越大折扣越明显。
+    if (uncertain && safe > 0 && guess > 1) {
+      var prod = 1;
+      for (var z = 0; z < safe; z++) prod *= (safe - z) / (guess - z);
+      var perStep = Math.pow(prod, 1 / safe);
+      rate = rate * 0.5 + perStep * 0.5;
+    }
+    setWinRate(rate, guess, mineLeft, suffix);
   }
 
   /** 自动插旗：仅标记当前可见约束下逻辑必然的雷，不猜雷 */
@@ -1096,19 +1134,24 @@
     var bufs = solverBuffers(game.N);
     var state = bufs.state, adj = bufs.adj;
     state.fill(0);
-    adj.set(game.adj);
+    // 关键：自动插旗必须站在「玩家当前实际看到的」信息上推理。
+    // 只有真正翻开的格子才有可见数字；被逻辑推定为安全的格子玩家并未翻开，
+    // 不能读取它的 adj 继续推理，否则会沿零值展开长链一路推出全盘的雷。
+    // 未翻开格 adj 置 -1，求解器会跳过其数字约束。
+    adj.fill(-1);
     var hasClue = false;
     for (var i = 0; i < game.N; i++) {
       if (game.cells[i] === Game.REVEALED) {
         state[i] = 1;
+        adj[i] = game.adj[i];
         if (game.adj[i] > 0) hasClue = true;
       } else if (validFlagAt(i)) {
         state[i] = 2;
       }
     }
-    if (!hasClue) return; // 没有任何数字约束时无需启动求解器
-    // 只用「零值展开 + 单约束」这类玩家肉眼可直接推理的规则：
-    // 不插需要成对约束/全局/连通分量枚举才能推出的雷，避免自动插旗"替玩家想太多"。
+    if (!hasClue) return; // 没有任何已翻开的数字约束时无需启动求解器
+    // 只用「单约束」这类玩家肉眼可直接推理的规则，且只看实际可见数字：
+    // 不插需要长链推理、成对约束/全局/连通分量枚举才能推出的雷。
     var r = Solver.analyzeVisible({
       rows: game.rows, cols: game.cols, mine: game.mine, adj: adj,
       state: state, totalMines: game.mines, nb: game.nb, nodeCap: 12000,
@@ -1166,6 +1209,12 @@
     var multi = !!game.multiMine;
     $('hud-mines').hidden = multi;
     $('hud-mix').hidden = !multi;
+    // 复雷胶囊从 hidden 变为可见后需要重新测量镜片尺寸
+    if (glassMounted && multi !== hudMultiState) {
+      hudMultiState = multi;
+      var mixGlass = Glass.get($('hud-mix'));
+      if (mixGlass && multi) mixGlass.refresh();
+    }
     var left = game.remainingMines();
     $('mines-left').textContent = left;
     $('hud-mines').classList.toggle('is-negative', left < 0);
@@ -2211,6 +2260,7 @@
   }
 
   function renderStats(tab) {
+    var changed = statsTab !== tab;
     statsTab = tab;
     var tabs = $('stats-tabs');
     var html = '';
@@ -2226,11 +2276,12 @@
     refreshGlassTabs('#stats-tabs');
 
     var body = $('stats-body');
+    var bodyHTML = '';
     if (tab === 'challenge') {
       var all = Store.getAllBuckets();
       var keys = Object.keys(all).filter(function (k) { return k.indexOf('challenge:') === 0; }).sort();
       if (keys.length === 0) {
-        body.innerHTML = '<div class="m-empty">还没有闯关记录，去挑战吧</div>';
+        bodyHTML = '<div class="m-empty">还没有闯关记录，去挑战吧</div>';
       } else {
         var out = '';
         keys.forEach(function (k) {
@@ -2239,13 +2290,13 @@
           var name = p ? p.name : '自定义';
           out += '<div class="custom-group">' + challengeBucketHTML(k, name) + '</div>';
         });
-        body.innerHTML = out;
+        bodyHTML = out;
       }
     } else if (tab === 'custom') {
       var all = Store.getAllBuckets();
       var keys = Object.keys(all).filter(function (k) { return k.indexOf('custom:') === 0; }).sort();
       if (keys.length === 0) {
-        body.innerHTML = '<div class="m-empty">还没有自定义棋盘的对局记录</div>';
+        bodyHTML = '<div class="m-empty">还没有自定义棋盘的对局记录</div>';
       } else {
         var out = '';
         keys.forEach(function (k) {
@@ -2254,13 +2305,32 @@
           var m = parseInt(parts[2], 10) || 0;
           out += '<div class="custom-group">' + bucketHTML(k, esc(size.replace('x', '×')) + ' · ' + m + ' 雷') + '</div>';
         });
-        body.innerHTML = out;
+        bodyHTML = out;
       }
     } else {
       var p = presetByKey(tab) || PRESETS[1];
-      body.innerHTML = bucketHTML(p.key, p.name + ' · ' + p.rows + '×' + p.cols + ' · ' + p.mines + ' 雷');
+      bodyHTML = bucketHTML(p.key, p.name + ' · ' + p.rows + '×' + p.cols + ' · ' + p.mines + ' 雷');
     }
-    refreshGlassButtons();
+
+    function applyBody() {
+      body.innerHTML = bodyHTML;
+      refreshGlassButtons();
+    }
+    clearTimeout(statsSwitchTimer);
+    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (changed && !reduced) {
+      // 先淡出旧内容，再换 DOM 并淡入；连续切换只保留最后一次目标
+      body.classList.add('is-switching');
+      statsSwitchTimer = setTimeout(function () {
+        applyBody();
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () { body.classList.remove('is-switching'); });
+        });
+      }, 120);
+    } else {
+      body.classList.remove('is-switching');
+      applyBody();
+    }
   }
 
   function openStats(tab) {

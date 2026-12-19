@@ -80,6 +80,33 @@
   // Use one frame timestamp for neighboring controls, including re-grabs during release.
   const ticks=new Set();
   let raf=0,previous=null,attached=false,scrollRaf=0;
+  // 所有组件共用一台尺寸观察器：组件多时，一台观察器 + 一批次刷新
+  // 比每个实例各建 ResizeObserver 更省内存，也减少布局抖动引发的重复回调。
+  const observed=new Map();
+  let hostObserver=null,hostTimer=0;
+  const hostPending=new Set();
+  function observeHost(el,entry){
+    if(!global.ResizeObserver)return function(){};
+    if(!hostObserver)hostObserver=new ResizeObserver(function(entries){
+      for(const e of entries){
+        const owner=observed.get(e.target);
+        if(owner)hostPending.add(owner);
+      }
+      if(!hostPending.size)return;
+      clearTimeout(hostTimer);
+      hostTimer=setTimeout(function(){
+        const batch=Array.from(hostPending);hostPending.clear();
+        for(const owner of batch)owner.refresh();
+      },0);
+    });
+    observed.set(el,entry);hostObserver.observe(el);
+    return function(){
+      observed.delete(el);hostPending.delete(entry);
+      if(!hostObserver)return;
+      hostObserver.unobserve(el);
+      if(!observed.size){hostObserver.disconnect();hostObserver=null;clearTimeout(hostTimer);hostTimer=0}
+    };
+  }
   function request(fn){
     ticks.add(fn);
     if(!raf)raf=requestAnimationFrame(run);
@@ -121,21 +148,26 @@
     }
     for(const [target,type] of [[global,'resize'],[global,'pageshow'],[document,'visibilitychange'],[night,'change'],[reduce,'change']])
       target[enabled?'addEventListener':'removeEventListener'](type,redraw,true);
-    // 滚动节流：滚动事件高频触发，同步 redraw 全部实例会造成滑动卡顿。
-    // 用 passive 监听 + rAF 合并，并且只刷新当前落在视口内的实例。
-    const onScroll=()=>{ if(scrollRaf)return; scrollRaf=requestAnimationFrame(()=>{
-      scrollRaf=0;
-      for(const entry of all){
-        const host=entry.host||entry.el;
-        if(!host||!host.isConnected)continue;
-        const r=host.getBoundingClientRect();
-        if(r.bottom<-64||r.top>(global.innerHeight||0)+64||r.right<-64||r.left>(global.innerWidth||0)+64)continue;
-        entry.refresh();
-      }
-    }); };
-    if(enabled)document.addEventListener('scroll',onScroll,true);
-    else document.removeEventListener('scroll',onScroll,true);
-    watch.clearScroll=()=>{ if(scrollRaf){cancelAnimationFrame(scrollRaf);scrollRaf=0} };
+    // 滚动节流：滚动期间不逐帧重算玻璃（视觉保持静止，避免闪屏与卡顿），
+    // 仅在滚动停止后统一刷新一次可见实例来校正位置。
+    let scrollEnd=0;
+    const onScroll=()=>{
+      clearTimeout(scrollEnd);
+      scrollEnd=setTimeout(()=>{
+        // 只在视口内的实例刷新，避免全盘重算
+        for(const entry of all){
+          const host=entry.host||entry.el;
+          if(!host||!host.isConnected)continue;
+          const r=host.getBoundingClientRect();
+          if(r.bottom<-64||r.top>(global.innerHeight||0)+64||r.right<-64||r.left>(global.innerWidth||0)+64)continue;
+          entry.refresh();
+        }
+      },140);
+    };
+    const scrollOpts={capture:true,passive:true};
+    if(enabled)document.addEventListener('scroll',onScroll,scrollOpts);
+    else document.removeEventListener('scroll',onScroll,scrollOpts);
+    watch.clearScroll=()=>{ clearTimeout(scrollEnd); if(scrollRaf){cancelAnimationFrame(scrollRaf);scrollRaf=0} };
   }
   const q={version:'2.0.0', Spring,Press,clamp,off,
     configure(options={}){settings={...settings,...options};redraw()},
@@ -152,6 +184,9 @@
         const undo=[], springs=[];
         function frame(dt){
           if(dead)return;
+          // 滚动期间冻结玻璃动画：镜片保持当前视觉不动，既不闪屏也不消耗动画帧 CPU。
+          // 滚动停止后 bindScrollPerf 移除类，下一次刷新会恢复动画。
+          if(document.documentElement.classList.contains('qg-scrolling'))return;
           if(needs){
             needs=false;m.cfg=resolve(type,local);
             if(m.cfg.darkInk==null){
@@ -192,17 +227,8 @@
         };
         try {
           mount(m);
-          if(global.ResizeObserver){
-            // 观察回调里同步刷新会触发 ResizeObserver loop；用宏任务合并同一批变化，
-            // 既避免报错，也减少面板开合时的重复测量。
-            let obsTimer=0;
-            const obs=new ResizeObserver(()=>{
-              clearTimeout(obsTimer);
-              obsTimer=setTimeout(()=>m.refresh(),0);
-            });
-            obs.observe(m.host||el);
-            m.undo(()=>{clearTimeout(obsTimer);obs.disconnect();});
-          }
+          // 观察回调里同步刷新会触发 ResizeObserver loop；共享观察器统一用宏任务合并同一批变化。
+          m.undo(observeHost(m.host||el,m));
           byNode.set(el,m);all.add(m);watch(true);m.refresh();
           return m;
         } catch(e){m.destroy();throw e}
@@ -219,8 +245,8 @@
     },
     lens(m,kind='button'){
       const el=q.layer(m,'qg-lens qg-'+kind);
-      const surface=document.createElement('canvas');
-      surface.className='qg-optics';el.append(surface);
+      // 背景采样画布按需创建：默认 light 质量下不采样，省掉每个镜片一张 canvas。
+      let surface=null;
       return (cx,cy,w,h,sx,sy,pressure,lx=0,ly=0,pulse=0,overlay=null)=>{
         const cfg=m.cfg, a=clamp(pressure), interactive=cfg.appearance==='interaction';
         const visible=interactive?a:1, style=el.style;
@@ -235,6 +261,7 @@
           style.setProperty('--qg-'+k,v);
         let painted=false;
         if(q.optics&&cfg.quality!=='light'&&cfg.backdrop){
+          if(!surface){surface=document.createElement('canvas');surface.className='qg-optics';el.append(surface)}
           const rect=el.getBoundingClientRect();
           painted=q.optics.draw(surface,rect,{w,h,sx,sy,kind,a,lx,ly,pulse,cfg,overlay});
         }

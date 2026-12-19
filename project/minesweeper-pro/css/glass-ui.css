@@ -159,8 +159,10 @@ html[data-skin="glass"] .appearance-card {
 }
 
 html[data-skin="glass"] .appearance-frame {
-  padding: 6px;
-  border-radius: var(--m-r-md);
+  /* 收紧到与内部 pill 的左右留白一致，避免上下空腔过大 */
+  padding: 4px;
+  /* 外层背景框与内部 pill 按钮同曲率，避免一个方角一个全圆角的割裂感 */
+  border-radius: var(--m-r-pill);
   background: var(--g-inset);
   border: 1px solid var(--g-stroke);
   box-shadow: inset 0 1px 0 var(--g-highlight);
@@ -289,6 +291,51 @@ html[data-skin="glass"] .qg-host.qg-button[aria-disabled="true"] {
   opacity: .5;
 }
 
+/* ---------------- 玻璃标签 ----------------
+ * HUD 胶囊与胜率条：保留原来的静态玻璃层次，按压/拖动时由镜片承载位移与高光，
+ * 内容跟随同一组变量，视觉与按钮一致但不增加背景采样画布。
+ */
+html[data-skin="glass"] .qg-host.qg-label {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  transform: none;
+  contain: layout style;
+  cursor: default;
+}
+
+html[data-skin="glass"] .qg-host.qg-label > .qg-lens.qg-label {
+  background:
+    radial-gradient(ellipse at var(--qg-hotx, 50%) var(--qg-hoty, 50%),
+      rgb(255 255 255 / calc(.16 * var(--qg-heat, 0))), transparent 62%),
+    var(--g-panel);
+  border: 1px solid var(--g-stroke);
+  box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow);
+  -webkit-backdrop-filter: blur(10px) saturate(135%);
+  backdrop-filter: blur(10px) saturate(135%);
+}
+
+html[data-skin="glass"] .qg-host.qg-label.hud__capsule { --qg-radius: var(--m-r-lg); }
+html[data-skin="glass"] .qg-host.qg-label.winrate { --qg-radius: var(--m-r-pill); }
+
+html[data-skin="glass"] .qg-host.qg-label > :where(svg, img, [data-qg-glyph]) {
+  translate: var(--qg-tx, 0) var(--qg-ty, 0);
+  scale: var(--qg-scale, 1);
+  pointer-events: none;
+}
+
+html[data-skin="glass"] .qg-host.qg-label.hud__capsule.is-urgent > .qg-lens.qg-label {
+  border-color: var(--m-danger);
+  box-shadow: 0 0 0 2px var(--m-danger), var(--g-shadow);
+}
+
+html[data-skin="glass"] .app.is-hell .qg-host.qg-label.hud__capsule > .qg-lens.qg-label {
+  border-color: color-mix(in srgb, #8b5cf6 44%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, #8b5cf6 36%, transparent), var(--g-shadow);
+}
+
 /* ---------------- 分段控件 / 连续切换栏 ----------------
  * base 镜片是容器底衬：本主题已有自己的玻璃面板，隐藏它避免双重静态层。
  * pill 镜片才是选中态，颜色画在镜片上，拖动时会真实跟随。
@@ -358,7 +405,7 @@ html[data-skin="glass"] #mode-seg[data-drag-target="dig"] {
    窄屏标签会超出容器，必须恢复横向滚动（玻璃宿主默认 overflow:visible、
    touch-action:pan-y 会把滚动禁用），否则超出的选项既看不到也选不到。 */
 html[data-skin="glass"] .m-tabs.qg-tabs {
-  padding: 5px;
+  padding: 4px;
   margin-bottom: 20px;
   border-radius: var(--m-r-md);
   background: var(--g-inset) !important;
@@ -627,17 +674,11 @@ html[data-skin="glass"][data-theme="dark"] .qg-lens:not(.qg-rendered) {
 }
 
 /* ---------------- 滚动性能优化 ----------------
- * 滑动时 backdrop-filter 会在每一帧重新采样背景，是滚动卡顿的主因。
- * 滚动期间把这层实时模糊降级为静态半透明底色，观感几乎不变，
- * 但避免高频重采样；停止滚动后由 JS 移除 qg-scrolling 恢复完整玻璃。 */
-html[data-skin="glass"].qg-scrolling .m-scroll,
-html[data-skin="glass"].qg-scrolling .m-scroll *,
-html[data-skin="glass"].qg-scrolling .m-sheet__body,
-html[data-skin="glass"].qg-scrolling .m-sheet__body * {
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-}
+ * 不再在滚动时切换 backdrop-filter：瞬间 none/恢复会造成明显闪屏。
+ * 改为滚动时给滚动容器提升为独立合成层并隔离布局，玻璃样式保持完全不变；
+ * 动画帧节流由 glass/core.js 在 qg-scrolling 类下统一处理（只降 CPU，不改视觉）。 */
 html[data-skin="glass"] .m-scroll,
 html[data-skin="glass"] .m-sheet__body {
   contain: layout style;
+  will-change: scroll-position;
 }
