@@ -1,0 +1,514 @@
+/* 元素周期表 · 界面样式
+   设计基线：中性灰阶 + 单一主色；液态玻璃由青音运行时与 .glass-bg 承载，
+   页面本身不叠加装饰性渐变。间距遵循 8px 栅格。 */
+
+:root {
+  --bg: #eef0f3;
+  --surface: #ffffff;
+  --surface-2: #f3f5f8;
+  --card: #ffffff;
+  --text: #1a1d22;
+  --text-soft: #454c56;
+  --text-mute: #626a75;
+  --border: rgba(18, 24, 34, .12);
+  --border-strong: rgba(18, 24, 34, .2);
+  --accent: #2f6df0;
+  --accent-soft: rgba(47, 109, 240, .08);
+  --radio: #c93d3d;
+  --radio-bg: rgba(201, 61, 61, .08);
+  --shadow: 0 4px 16px rgba(18, 24, 34, .06);
+  --lg-blur: 14px;
+  --lg-saturate: 130%;
+  --lg-tint: rgba(255, 255, 255, .66);
+  --lg-border: rgba(255, 255, 255, .5);
+  --lg-shadow: 0 16px 48px rgba(18, 24, 34, .18);
+  /* 元素卡片：静态高光玻璃（不开 backdrop-filter，避免 119 个实例掉帧） */
+  --lg-card-glint: rgba(255, 255, 255, .55);
+  --lg-card-sheen: rgba(255, 255, 255, .16);
+  --lg-card-edge: rgba(255, 255, 255, .7);
+  --qg-accent: #2f6df0;
+  --qg-track: rgba(18, 24, 34, .12);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #101215;
+  --surface: #181b20;
+  --surface-2: #1d2127;
+  --card: #1b1f25;
+  --text: #e9ecf1;
+  --text-soft: #a5acb8;
+  --text-mute: #727a87;
+  --border: rgba(255, 255, 255, .08);
+  --border-strong: rgba(255, 255, 255, .14);
+  --accent: #6f9dff;
+  --accent-soft: rgba(111, 157, 255, .12);
+  --radio: #e06a6a;
+  --radio-bg: rgba(224, 106, 106, .1);
+  --shadow: 0 6px 20px rgba(0, 0, 0, .3);
+  --lg-tint: rgba(26, 30, 36, .6);
+  --lg-border: rgba(255, 255, 255, .14);
+  --lg-shadow: 0 20px 56px rgba(0, 0, 0, .46);
+  --lg-card-glint: rgba(255, 255, 255, .14);
+  --lg-card-sheen: rgba(255, 255, 255, .05);
+  --lg-card-edge: rgba(255, 255, 255, .16);
+  --qg-accent: #6f9dff;
+  --qg-track: rgba(255, 255, 255, .14);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { min-height: 100%; }
+
+body {
+  margin: 0;
+  font-family: "Inter", "Geist", "Plus Jakarta Sans", "PingFang SC", "MiSans",
+    "HarmonyOS Sans", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  transition: background-color .2s ease, color .2s ease;
+}
+
+button, input { font: inherit; }
+button { color: inherit; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.tabular, .col-head, .row-head, .status-chip, .element .num, .element .mass,
+.info-item .v, .iso-table td, .status-chip { font-variant-numeric: tabular-nums; }
+
+.page {
+  width: min(100%, 1560px);
+  margin: 0 auto;
+  padding: 16px 24px 8px;
+}
+
+/* ---------- 顶部 ---------- */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.brand { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.brand-mark { width: 32px; height: 32px; flex: 0 0 32px; color: var(--text-soft); display: grid; place-items: center; }
+.brand-mark svg { width: 100%; height: 100%; }
+.brand-mark circle { fill: var(--accent); }
+.brand-text { min-width: 0; }
+.brand-text h1 { margin: 0; font-size: 18px; line-height: 1.2; font-weight: 700; letter-spacing: .1px; }
+.brand-en { font-size: 12px; font-weight: 500; color: var(--text-mute); margin-left: 8px; }
+.brand-text p { margin: 4px 0 0; font-size: 12px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+
+.topbar-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+
+.search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  min-width: 224px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-mute);
+}
+.search-wrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.search-wrap svg { width: 16px; height: 16px; flex: 0 0 16px; }
+.search-wrap input {
+  flex: 1 1 auto; min-width: 0; border: 0; outline: 0;
+  background: transparent; color: var(--text); font-size: 13px;
+}
+.search-wrap input::placeholder { color: var(--text-mute); }
+.search-kbd, .hint kbd {
+  font: inherit; font-size: 10px; line-height: 1;
+  padding: 3px 5px; border: 1px solid var(--border-strong);
+  border-radius: 6px; color: var(--text-mute);
+}
+
+.theme-control { display: flex; align-items: center; gap: 8px; --qg-width: 52px; --qg-height: 30px; }
+.theme-label { font-size: 12px; color: var(--text-soft); white-space: nowrap; }
+
+/* ---------- 筛选栏 ---------- */
+.controlbar {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.filter-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+
+.filter-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 40px;
+  padding: 4px;
+  border-radius: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  /* 不横向滚动：青音 pill 以内容坐标定位，滚动会导致拖动出界与 pill 错位 */
+  overflow: visible;
+}
+.filter-tabs button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.filter-tabs button[aria-selected="true"] { color: var(--accent); }
+.filter-tabs button:hover:not([aria-selected="true"]) { color: var(--text); }
+
+.text-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.text-button:hover { color: var(--accent); }
+.close-button { width: 40px; height: 40px; padding: 0; }
+.close-button svg { width: 16px; height: 16px; }
+
+/* 玻璃控件的底层原生视觉全部移除，只由青音镜片呈现 */
+.qg-host.qg-button, .qg-host.qg-tabs, .qg-host.qg-switch {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.qg-host.qg-button > button, .qg-host.qg-tabs > button {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.qg-switch .qg-bar { background: var(--qg-track) !important; }
+
+.meta-row { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-top: 8px; }
+.status-chip {
+  display: inline-flex; align-items: center; min-height: 24px;
+  padding: 4px 8px; border-radius: 8px;
+  background: var(--accent-soft); color: var(--accent);
+  font-size: 11px; font-weight: 700; white-space: nowrap;
+}
+.legend { display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; }
+.legend-item { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-soft); white-space: nowrap; }
+.legend-dot { width: 6px; height: 6px; border-radius: 2px; flex: 0 0 6px; }
+.legend-item.radio .legend-dot { background: var(--radio); }
+
+/* ---------- 周期表网格 ---------- */
+.table-scroll {
+  margin-top: 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 2px 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.table-scroll::-webkit-scrollbar { height: 6px; }
+.table-scroll::-webkit-scrollbar-track { background: transparent; }
+.table-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+.table-scroll::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
+
+.ptable {
+  /* 列宽与行高共用同一变量，保证元素卡片为 1:1 正方形 */
+  --cell: 62px;
+  display: grid;
+  grid-template-columns: 32px repeat(18, var(--cell));
+  grid-template-rows: 20px repeat(7, var(--cell)) var(--cell) 14px repeat(2, var(--cell));
+  gap: 4px;
+  width: max-content;
+  margin: 0 auto;
+}
+
+.col-head, .row-head {
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; color: var(--text-mute);
+}
+.col-head { grid-row: 1; }
+.row-head { grid-column: 1; font-size: 11px; }
+.row-head.fblock { font-size: 10px; color: var(--text-soft); }
+.corner-head { grid-column: 1; grid-row: 1; font-size: 9px; }
+.spacer-row { grid-column: 1 / -1; }
+
+.element {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 12px 2px 4px;
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--cat) 7%, var(--card));
+  cursor: pointer;
+  overflow: hidden;
+  isolation: isolate;
+  transition: transform .16s ease, box-shadow .16s ease, opacity .16s ease;
+}
+/* 静态高光玻璃层：斜向柔光 + 顶部反光 + 内缘高光，不参与合成器动画 */
+.element .glass-bg {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  border-radius: inherit;
+  background:
+    linear-gradient(150deg, var(--lg-card-sheen) 0%, transparent 46%, transparent 72%, var(--lg-card-sheen) 100%),
+    linear-gradient(180deg, var(--lg-card-glint) 0%, transparent 34%);
+  box-shadow: inset 0 1px 0 var(--lg-card-edge), inset 0 -1px 0 rgba(0, 0, 0, .05);
+}
+/* 浅色模式加深卡片分类色调与文字，提升小卡片可读性 */
+html:not([data-theme="dark"]) .element {
+  background: color-mix(in srgb, var(--cat) 16%, var(--card));
+  border-color: color-mix(in srgb, var(--cat) 30%, var(--border));
+}
+html:not([data-theme="dark"]) .element .sym {
+  color: color-mix(in srgb, var(--cat) 80%, #101418);
+}
+html:not([data-theme="dark"]) .element .mass { color: #565e69; }
+
+.element:hover, .element:focus-visible {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
+  z-index: 2;
+}
+.element:active { transform: none; }
+.element.dim { opacity: .14; filter: grayscale(1); pointer-events: none; }
+.element.hit { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.element.radioactive { border-color: color-mix(in srgb, var(--radio) 26%, var(--border)); }
+
+.element .num {
+  position: absolute; top: 3px; left: 4px;
+  font-size: 8px; line-height: 1; font-weight: 700; color: var(--text-mute);
+}
+.element .sym {
+  position: relative; font-size: clamp(14px, 1.15vw, 18px);
+  font-weight: 800; line-height: 1.05; letter-spacing: -.3px;
+  color: color-mix(in srgb, var(--cat) 68%, var(--text));
+}
+.element .zh { position: relative; font-size: 12px; line-height: 1.1; font-weight: 700; color: var(--text); }
+.element .mass { position: relative; font-size: 8px; line-height: 1.1; color: var(--text-mute); }
+.element.radioactive .num, .element.radioactive .sym, .element.radioactive .zh,
+.element.radioactive .mass { color: var(--radio); }
+.element.radioactive::after {
+  content: ""; position: absolute; top: 4px; right: 4px;
+  width: 5px; height: 5px; border-radius: 50%; background: var(--radio);
+}
+
+.fblock-placeholder {
+  display: flex; align-items: center; justify-content: center;
+  height: 100%; padding: 0 2px;
+  border: 1px dashed var(--border-strong); border-radius: 10px;
+  background: var(--surface-2); color: var(--text-soft);
+  font-size: 10px; font-weight: 700; cursor: pointer; text-align: center;
+}
+.fblock-placeholder:hover { color: var(--accent); }
+.fblock-placeholder.dim { opacity: .14; pointer-events: none; }
+
+.hint { margin: 8px 0 0; font-size: 11px; color: var(--text-mute); text-align: center; }
+.hint kbd { margin: 0 2px; }
+
+/* ---------- 详情弹窗：独立遮罩层淡入淡出 + glass-bg 模糊层 + glass-content 内容层 ---------- */
+/* 磨砂蒙层：静态 blur 不随动画重算参数，配合 opacity 过渡淡入淡出；
+   弹窗处于 top layer，只有这一层能模糊弹窗外的页面内容 */
+.dialog-veil {
+  position: fixed; inset: 0; z-index: 9998;
+  background: rgba(12, 14, 18, .38);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .22s ease, visibility .22s ease;
+}
+.dialog-veil.show { opacity: 1; visibility: visible; pointer-events: auto; }
+
+.detail-dialog {
+  position: relative;
+  width: min(880px, calc(100vw - 24px));
+  max-height: min(84vh, 760px);
+  margin: auto; padding: 0;
+  border: 0; border-radius: 20px; background: transparent; color: var(--text);
+  box-shadow: none; overflow: hidden;
+}
+.detail-dialog .glass-bg {
+  position: absolute; inset: 0; z-index: -1;
+  border-radius: inherit;
+  border: 1px solid var(--lg-border);
+  background: var(--lg-tint);
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-saturate));
+  backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-saturate));
+  box-shadow: var(--lg-shadow);
+}
+/* 磨砂遮罩交给独立 .dialog-veil 承载，::backdrop 保持透明，避免瞬间出现 */
+.detail-dialog::backdrop { background: transparent; }
+.detail-dialog .glass-content {
+  position: relative; z-index: 1;
+  display: flex; flex-direction: column; max-height: inherit;
+}
+.dialog-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 16px; border-bottom: 1px solid var(--border);
+}
+.dialog-title-wrap { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.dialog-symbol {
+  position: relative; isolation: isolate; overflow: hidden;
+  flex: 0 0 48px; width: 48px; height: 48px;
+  display: grid; place-items: center; border-radius: 10px;
+  border: 1px solid var(--lg-border);
+  color: color-mix(in srgb, var(--cat, var(--accent)) 70%, var(--text));
+  font-size: 22px; font-weight: 800;
+}
+/* 详情左上角符号：单个磨砂玻璃层，文字层保持清晰 */
+.dialog-symbol .glass-bg {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--cat, var(--accent)) 16%, var(--lg-tint));
+  -webkit-backdrop-filter: blur(10px) saturate(var(--lg-saturate));
+  backdrop-filter: blur(10px) saturate(var(--lg-saturate));
+  box-shadow: inset 0 1px 0 var(--lg-border), 0 2px 8px rgba(18, 24, 34, .1);
+}
+.dialog-symbol .glass-content { position: relative; z-index: 1; }
+.dialog-symbol.radioactive { color: var(--radio); border-color: color-mix(in srgb, var(--radio) 34%, var(--border)); }
+.dialog-symbol.radioactive .glass-bg { background: color-mix(in srgb, var(--radio) 20%, var(--lg-tint)); }
+.dialog-title-text { min-width: 0; }
+.dialog-title-text h2 { margin: 0; font-size: 18px; line-height: 1.2; }
+.dialog-title-text h2 small { font-size: 12px; font-weight: 500; color: var(--text-mute); margin-left: 8px; }
+.dialog-title-text p { margin: 4px 0 0; font-size: 12px; color: var(--text-soft); }
+.dialog-body { padding: 16px; overflow-y: auto; min-height: 0; }
+
+.info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 8px; }
+.info-item {
+  padding: 8px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-2); min-width: 0;
+}
+.info-item .k { display: block; font-size: 10px; color: var(--text-mute); margin-bottom: 4px; }
+.info-item .v { display: block; font-size: 14px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.info-item .v small { font-size: 10px; font-weight: 500; color: var(--text-mute); }
+.info-item .v.radio { color: var(--radio); }
+
+.dialog-section { margin-top: 16px; }
+.dialog-section h3 {
+  margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--accent);
+  display: flex; align-items: center; gap: 8px;
+}
+.dialog-section h3::before { content: ""; width: 3px; height: 12px; border-radius: 3px; background: var(--accent); }
+.prose { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--text-soft); }
+.prose + .prose { margin-top: 8px; }
+
+.iso-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.iso-table th, .iso-table td { padding: 8px; border-bottom: 1px solid var(--border); text-align: left; }
+.iso-table th { font-size: 10px; font-weight: 700; color: var(--text-mute); background: var(--surface-2); }
+.iso-table tr:last-child td { border-bottom: 0; }
+.iso-table .tag-radio { color: var(--radio); font-weight: 700; }
+.iso-table .tag-stable { color: var(--text-soft); }
+
+/* 化合价：静态玻璃 chip（内缘高光，零逐帧 blur），最常见价态用元素分类色高亮 */
+.ox-section h3 small { font-size: 10px; font-weight: 500; color: var(--text-mute); }
+.ox-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.ox-chip {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 40px; height: 30px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  box-shadow: inset 0 1px 0 var(--lg-border);
+  font-size: 13px; font-weight: 700; color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+.ox-chip.main {
+  background: color-mix(in srgb, var(--cat, var(--accent)) 15%, var(--lg-tint));
+  border-color: color-mix(in srgb, var(--cat, var(--accent)) 34%, var(--border));
+  color: color-mix(in srgb, var(--cat, var(--accent)) 72%, var(--text));
+}
+.ox-chip.main::before {
+  content: ""; width: 4px; height: 4px; border-radius: 50%;
+  background: currentColor; margin-right: 5px; opacity: .85;
+}
+.ox-note { margin: 8px 0 0; font-size: 11px; color: var(--text-mute); }
+
+@keyframes dialogIn { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes dialogOut { to { opacity: 0; transform: translateY(8px) scale(.98); } }
+/* 整个弹窗（含玻璃底层）统一淡入淡出，遮罩由 .dialog-veil 同步过渡 */
+.detail-dialog[open] { animation: dialogIn .22s cubic-bezier(.2, .8, .2, 1) both; }
+.detail-dialog.closing { animation: dialogOut .2s ease both; }
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 760px) {
+  .page { padding: 8px 8px 8px; }
+  .topbar { padding: 16px; gap: 16px; }
+  .topbar-actions { width: 100%; }
+  .search-wrap { flex: 1 1 180px; min-width: 144px; }
+  .controlbar { padding: 16px; }
+  .filter-tabs { flex: 1 1 100%; gap: 2px; padding: 3px; }
+  .filter-tabs button { flex: 1 1 0; min-width: 0; padding: 0 2px; font-size: 11px; }
+  .theme-label { font-size: 11px; }
+  .ptable {
+    --cell: 50px;
+    grid-template-columns: 26px repeat(18, var(--cell));
+    grid-template-rows: 16px repeat(7, var(--cell)) var(--cell) 10px repeat(2, var(--cell));
+    gap: 3px; width: max-content;
+  }
+  .element { padding: 9px 1px 2px; }
+  .element .num { font-size: 7px; top: 2px; left: 3px; }
+  .element .sym { font-size: 14px; }
+  .element .zh { font-size: 10px; }
+  .element .mass { font-size: 7px; }
+  .detail-dialog { width: calc(100vw - 16px); max-height: 90vh; }
+  .dialog-head, .dialog-body { padding: 16px; }
+  .dialog-symbol { flex-basis: 40px; width: 40px; height: 40px; font-size: 19px; }
+  .dialog-title-text h2 { font-size: 16px; }
+}
+
+@media (max-width: 420px) {
+  .brand-en, .search-kbd { display: none; }
+  .theme-control { gap: 4px; --qg-width: 46px; --qg-height: 27px; }
+  .filter-tabs { gap: 1px; padding: 2px; }
+  .filter-tabs button { padding: 0 1px; font-size: 10px; }
+  .ptable { --cell: 44px; }
+  .element .sym { font-size: 13px; }
+  .element .zh { font-size: 9px; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .topbar, .controlbar { background: var(--bg); }
+  .detail-dialog .glass-bg, .dialog-symbol .glass-bg {
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+    background: var(--surface); box-shadow: var(--shadow);
+  }
+  .dialog-veil { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(12, 14, 18, .6); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .element:hover, .element:focus-visible { transform: none; }
+}

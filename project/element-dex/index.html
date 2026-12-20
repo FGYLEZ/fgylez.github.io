@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>元素周期表 II 😘</title>
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('pt-theme');
+      document.documentElement.dataset.theme = savedTheme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    } catch (error) {
+      document.documentElement.dataset.theme = 'light';
+    }
+  </script>
+  <link rel="stylesheet" href="glass/glass.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40" fill="none"><rect x="3" y="3" width="15" height="15" rx="4" fill="currentColor" opacity=".35"/><rect x="22" y="3" width="15" height="15" rx="4" fill="currentColor" opacity=".18"/><rect x="3" y="22" width="15" height="15" rx="4" fill="currentColor" opacity=".18"/><rect x="22" y="22" width="15" height="15" rx="4" fill="currentColor" opacity=".55"/><circle cx="29.5" cy="29.5" r="4.5" fill="var(--accent)"/></svg>
+        </span>
+        <div class="brand-text">
+          <h1>元素周期表 <span class="brand-en">Element Dex</span></h1>
+          <p>118 种元素 · 18 族 · 7 周期</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="search-wrap">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.6 15.6 20.5 20.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <input id="searchInput" type="search" placeholder="搜索名称 / 符号 / 序数" aria-label="搜索元素" autocomplete="off">
+          <kbd class="search-kbd">/</kbd>
+        </label>
+        <div class="theme-control">
+          <span class="theme-label" id="themeLabel">浅色</span>
+          <input id="themeToggle" type="checkbox" role="switch" aria-label="切换深色主题">
+          <span class="theme-label" id="themeLabelDark">深色</span>
+        </div>
+      </div>
+    </header>
+
+    <section class="controlbar" aria-label="筛选与图例">
+      <div class="filter-row">
+        <div id="filterTabs" class="filter-tabs" role="tablist" aria-label="按类别筛选元素">
+          <button type="button" role="tab" data-filter="all" aria-selected="true">全部</button>
+          <button type="button" role="tab" data-filter="metal" aria-selected="false">金属</button>
+          <button type="button" role="tab" data-filter="nonmetal" aria-selected="false">非金属</button>
+          <button type="button" role="tab" data-filter="metalloid" aria-selected="false">类金属</button>
+          <button type="button" role="tab" data-filter="noble" aria-selected="false">稀有气体</button>
+          <button type="button" role="tab" data-filter="radioactive" aria-selected="false">放射性</button>
+        </div>
+        <button id="resetBtn" class="text-button" type="button"><span data-qg-glyph>重置筛选</span></button>
+      </div>
+      <div class="meta-row">
+        <span class="status-chip" id="statusChip" role="status" aria-live="polite">显示全部 118 种元素</span>
+        <div class="legend" id="legend" aria-label="族系颜色图例"></div>
+      </div>
+    </section>
+
+    <main>
+      <div class="table-scroll" id="tableScroll" tabindex="0" role="region" aria-label="元素周期表，可横向滚动查看">
+        <div class="ptable" id="ptable"></div>
+      </div>
+      <p class="hint">点击元素查看详情 · <kbd>/</kbd> 搜索 · 可横向滚动</p>
+    </main>
+  </div>
+
+  <div class="dialog-veil" id="dialogVeil" aria-hidden="true"></div>
+
+  <dialog id="detailDialog" class="detail-dialog" aria-labelledby="dialogTitle">
+    <div class="glass-bg" aria-hidden="true"></div>
+    <div class="glass-content dialog-inner">
+      <header class="dialog-head">
+        <div class="dialog-title-wrap">
+          <span class="dialog-symbol" id="dSymbol"><span class="glass-bg" aria-hidden="true"></span><span class="glass-content" id="dSymbolGlyph">H</span></span>
+          <div class="dialog-title-text">
+            <h2 id="dialogTitle">氢 <small>Hydrogen</small></h2>
+            <p id="dMeta">第 1 周期 · 第 1 族 · 双原子非金属</p>
+          </div>
+        </div>
+        <button id="closeDialog" class="text-button close-button" type="button" aria-label="关闭元素详情">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body" id="dialogBody"></div>
+    </div>
+  </dialog>
+
+  <script src="data/elements.js"></script>
+  <script src="data/oxidation.js"></script>
+  <script src="glass/core.js"></script>
+  <script src="glass/optics.js"></script>
+  <script src="glass/button.js"></script>
+  <script src="glass/tabs.js"></script>
+  <script src="glass/track.js"></script>
+  <script src="glass/switch.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
