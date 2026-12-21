@@ -165,69 +165,45 @@
   };
 
   /* ---------------- 布雷 ---------------- */
+  /**
+   * 首次点击后生成整盘雷区：统一走 Solver.generateBoard 的布雷管线，
+   * 由它按模式调度（经典 / 无猜 / 纯猜 / 复雷）并在生成失败时退回随机布局。
+   */
   Game.prototype.generate = async function (start) {
     if (this.generated) return;
     this.busy = true;
     this.emit('generating', { start: start });
     try {
-      var zone = Solver.buildZone(this.rows, this.cols, start, this.mineCells, this.nb);
-      var mine = null;
       var self = this;
-      var onProgress = function (p) { self.emit('gen-progress', p); };
-      if (this.multiMine) {
-        var mres = await Solver.generateMultiMine({
-          rows: this.rows, cols: this.cols, mines: this.mines, mix: this.mineMix,
-          start: start, nb: this.nb, onProgress: onProgress
-        });
-        if (mres.ok) {
-          mine = mres.mine;
-          this.mineMix = mres.mix;
-          this.mineCells = Solver.mixCells(this.mineMix);
-          this.firstFlood = mres.firstFlood;
-        } else {
-          this.multiMine = false;
-          this.multiFailed = true;
-          this.mineMix = Solver.splitMineMix(this.mines);
-          this.mineCells = Solver.mixCells(this.mineMix);
-        }
-      } else if (this.noGuess) {
-        var res = await Solver.generateNoGuess({
-          rows: this.rows, cols: this.cols, mines: this.mines, start: start, nb: this.nb,
-          onProgress: onProgress
-        });
-        if (res.ok) {
-          mine = res.mine;
-        } else {
-          // 生成失败：降级为随机布局，并告知调用方
-          this.noGuess = false;
-          this.noGuessFailed = true;
-        }
-      } else if (this.guessMode) {
-        var gres = await Solver.generateGuessHeavy({
-          rows: this.rows, cols: this.cols, mines: this.mines, start: start, nb: this.nb,
-          onProgress: onProgress
-        });
-        if (gres.ok) {
-          mine = gres.mine;
-          this.guessCount = gres.unknown;
-        } else {
-          this.guessMode = false;
-          this.guessFailed = true;
-        }
+      var mode = this.multiMine ? 'multiMine'
+        : (this.noGuess ? 'noGuess' : (this.guessMode ? 'guessHeavy' : 'classic'));
+      var res = await Solver.generateBoard({
+        rows: this.rows, cols: this.cols, mines: this.mines, start: start,
+        nb: this.nb, mode: mode, mix: this.mineMix,
+        onProgress: function (p) { self.emit('gen-progress', p); }
+      });
+      if (!res || !res.mine) {
+        throw new Error((res && res.error) || '雷数超过可用格子数');
       }
-      if (!mine) {
-        mine = Solver.placeRandom(this.N, this.mines, zone, Math.random);
-        if (!mine) {
-          zone = new Set([start]);
-          mine = Solver.placeRandom(this.N, this.mines, zone, Math.random);
-        }
-        if (!mine) throw new Error('雷数超过可用格子数');
-        // 随机降级时所有雷格都是单雷，三档统计与胜利条件同步修正
-        this.mineMix = { single: this.mines, double: 0, triple: 0 };
-        this.mineCells = this.mines;
+      // 对应模式生成失败已退回随机布局：关闭该模式并标记，供界面提示
+      if (res.fallback === 'multiMine') {
+        this.multiMine = false;
+        this.multiFailed = true;
+      } else if (res.fallback === 'noGuess') {
+        this.noGuess = false;
+        this.noGuessFailed = true;
+      } else if (res.fallback === 'guessHeavy') {
+        this.guessMode = false;
+        this.guessFailed = true;
       }
-      this.mine = mine;
-      this.adj = Solver.computeAdj(mine, this.nb);
+      this.mine = res.mine;
+      this.mineMix = res.mix || { single: res.mineCells || this.mines, double: 0, triple: 0 };
+      this.mineCells = res.mineCells != null ? res.mineCells : this.mines;
+      // 复雷降级时若可用格不足，雷数会被修正回实际布置的雷格数
+      if (res.mines != null) this.mines = res.mines;
+      if (res.guessCount) this.guessCount = res.guessCount;
+      if (res.firstFlood != null) this.firstFlood = res.firstFlood;
+      this.adj = Solver.computeAdj(this.mine, this.nb);
       this.generated = true;
       this.startIndex = start;
       this.status = 'playing';

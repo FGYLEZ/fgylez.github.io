@@ -1,12 +1,13 @@
-/*! Qyin Liquid Glass 2.0.0 | Copyright (c) 2026 Qyin24 | MIT */
+/*! Qyin Liquid Glass 3.0.0 | Copyright (c) 2026 Qyin24 | MIT */
 (function(q){
   'use strict';
   const fragment=`precision highp float;
 varying vec2 uvScreen;
 uniform sampler2D scene,frosted;
-uniform vec4 box;
+uniform vec4 box,corners;
+uniform float shine,amount,ambient,glint;
 uniform vec2 stretch,light,atlasSize;
-uniform float kind,power,pulse,pixel,bend,focus,finish,thickness,frost,coat,darkInk;
+uniform float kind,power,pulse,pixel,bend,focus,finish,thickness,frost,coat,darkInk,clarity,smoothing;
 const vec3 L=vec3(.2126,.7152,.0722);
 float sq(float a){return a*a;}
 float sat(float a){return clamp(a,0.,1.);}
@@ -20,7 +21,7 @@ vec3 rich(vec3 rgb,float k){
  return y+v*min(k,max(1.,headroom));
 }
 
-// Only the reflected light goes through this curve. Preserve both the
+// Only the reflected light goes through this curve.
 vec3 temper(vec3 body,vec3 gleam,vec3 tint,float daylight,float pressure,float thin,float faint){
  float energy=max(0.,dot(gleam,L));
  float peak=mix(.563,.317,faint)+mix(.24,.187,faint)*daylight;
@@ -31,18 +32,38 @@ vec3 temper(vec3 body,vec3 gleam,vec3 tint,float daylight,float pressure,float t
  return body+max(vec3(0.),1.-body)*intensity*silver;
 }
 vec4 lens(vec2 local){
- bool thumb=kind>2.5,button=kind<.5||thumb,base=kind>.5&&kind<1.5,tab=kind>1.5&&kind<2.5;
+ bool panel=kind>3.5,thumb=kind>2.5&&kind<3.5,button=kind<.5||thumb,base=kind>.5&&kind<1.5,tab=kind>1.5&&kind<2.5;
  float down=sat(power);
  // The material follows the exact resting silhouette after the button's transform.
  vec2 b=box.zw/stretch;
  vec2 u=local/box.zw;
  vec2 model=local/stretch;
  float r=min(b.x,b.y);
- vec2 circle=model-clamp(model,r-b,b-r);
- float dist=length(circle);
- float d=r-dist;
- vec2 normal=circle/stretch;
- normal/=max(length(normal),.00001);
+ // Rounded rectangle with independently normalized corners. This also handles
+ // a radius extending beyond a quadrant, e.g. a single large top corner.
+ vec2 q=model+b;
+ vec2 gap=b-abs(model);
+ float d=min(gap.x,gap.y);
+ vec2 normal=gap.x<gap.y?vec2(sign(model.x),0.):vec2(0.,sign(model.y));
+ float rad=-1.;
+ vec2 delta=vec2(0.);
+ if(q.x<corners.x&&q.y<corners.x){rad=corners.x;delta=q-vec2(rad);}
+ else if(2.*b.x-q.x<corners.y&&q.y<corners.y){rad=corners.y;delta=q-vec2(2.*b.x-rad,rad);}
+ else if(2.*b.x-q.x<corners.z&&2.*b.y-q.y<corners.z){rad=corners.z;delta=q-2.*b+vec2(rad);}
+ else if(q.x<corners.w&&2.*b.y-q.y<corners.w){rad=corners.w;delta=q-vec2(rad,2.*b.y-rad);}
+ if(rad>0.){
+  float dist=length(delta);
+  normal=delta;
+  if(smoothing>0.){
+   // Blend circular and fourth-order corner distances. Differentiate the
+   // same field for the reflected light, including anisotropic press scale.
+   vec2 v=delta/max(rad,.0001);
+   float n4=sqrt(sqrt(dot(v*v,v*v)));
+   normal=mix(delta/max(dist,.00001),v*v*v/max(n4*n4*n4,.00001),smoothing);
+   dist=mix(dist,rad*n4,smoothing);
+  }
+  d=rad-dist;normal/=stretch;normal/=max(length(normal),.00001);
+ }
  float aa=.62*pixel;
  if(d < -aa){
   return vec4(0.);
@@ -52,9 +73,11 @@ vec4 lens(vec2 local){
  // optical travel controls how much scenery is visible inside the lip.
  float height=min(.52*r,27.)*(1.+.20*down-.09*pulse);
  float travel=min(.86*r,49.)*(1.+.12*down-.08*pulse);
+ if(panel){height=min(.38*r,15.);travel=min(.58*r,24.);}
  if(base){height=min(24.,r*.68);travel=23.;}
  if(tab){height=6.+6.*down;travel=4.+11.*down;}
- height=max(0.01,min(r,height*thickness));
+ height=max(0.01,min(r,height*thickness*(1.-.36*clarity)));
+ travel*=1.-.48*clarity;
  float t=sat(1.-max(0.,d)/height);
  float arc=t*(1.+(button?.68:.22)*(1.-t));
  float roll=1.-sqrt(max(0.,1.-arc*arc));
@@ -75,10 +98,19 @@ vec4 lens(vec2 local){
   c=mix(c,soft,.20+(tab?.28*down:0.));
  }
  c=mix(clear,c,clamp(frost,0.,1.));
- c=rich(c,button?1.40:1.29);
+ if(amount>=0.){
+  float mixIn=sat((.045+.955*amount)*frost);
+  c=mix(clear,soft,mixIn);
+  if(thumb)c=mix(c,clear,.45+.53*down);
+ }
+ // Preserve scene colours in the centre. Only the outer roll carries
+ // the directional coating. Unknown materials retain their legacy blur.
+ vec3 neutral=amount<0.?c:mix(clear,soft,sat(amount*frost)*(thumb?.55-.53*down:1.));
+ neutral=mix(neutral,vec3(.5),min(1.,max(0.,coat-1.)*.22));
+ c=rich(c,panel?1.11:button?1.40:1.29);
  // Neutral density rises on white clouds, surf and snow. Edge glints are added later.
  float bright=smoothstep(.29,.93,dot(c,L));
- c*=1.-bright*mix(button?.34:.38,.055,darkInk);
+ c*=1.-ambient*bright*mix(button?.34:.38,.055,darkInk);
  vec2 sun=normalize(vec2(-.69,-.74)+light*.52);
  float cosine=dot(normal,sun);
  float alignment=abs(cosine);
@@ -101,7 +133,7 @@ vec4 lens(vec2 local){
  vec3 wall=mix(lake*.72,horizon,glancing);
  float haze=dot(c,L);
  vec2 spot=u-light;
- float touch=exp(-3.2*dot(spot,spot))*down;
+ float touch=exp(-3.2*dot(spot,spot))*down*glint;
  float mirror=band(nd-.215,.13);
  float facet=pow(alignment,4.);
  vec3 reflection=texture2D(frosted,(eye+vec2(4.*normal.x,-15.*normal.y))/atlasSize).rgb;
@@ -110,8 +142,8 @@ vec4 lens(vec2 local){
  // Integrate colours on both sides of the bevel. A continuous curve and
  // prefiltered samples avoid a light/dark mode flip during a fast scroll.
  vec3 field=.34*soft+.22*horizon+.22*lake+.22*reflection;
- float day=smoothstep(.048,.82,dot(field,L));
- vec3 tint=clamp(vec3(.944,.974,1.)+(field-dot(field,L))*.52,.74,1.115);
+ float day=mix(.45,smoothstep(.048,.82,dot(field,L)),ambient);
+ vec3 tint=clamp(vec3(.944,.974,1.)+(field-dot(field,L))*.52*ambient,.74,1.115);
  float thin=max(band(d-.90,1.04+.45*aa),.56*line2);
  float lift=toned?mix(.64,.36,faint):1.;
  if(button){
@@ -157,6 +189,7 @@ vec4 lens(vec2 local){
    vec3 bounce=tint*pool*band(nd-.32,.13)*mix(.031,.016,faint)*(1.-day);
    c=temper(material+bounce,c-material,tint,day,down,thin,faint);
   }
+  c=mix(material,c,shine);
  }
  if(base||tab){
   float proximity=band((world.x-focus)/max(1.,box.w*2.),1.22);
@@ -181,12 +214,15 @@ vec4 lens(vec2 local){
    // Foreground components draw their original text and glyphs independently.
    if(toned)c=mix(c,tint,mix( .142,.102,faint)*coat-.067*down*coat);
    else c=mix(c,vec3(.85,.92,1.),(.14-.11*down)*coat);
-   float glimmer=band(u.y+.40+.23*u.x,.47);
+   // Move the soft edge highlight with the fingertip. Leave the central reading area alone.
+   float drift=glint*down*light.x;
+   float glimmer=band(u.y+.40+(.23-.085*drift)*u.x,.47);
    c+=lift*horizon*(.046+.09*down)*glimmer;
    c+=lift*vec3(.82,.91,1.)*(.035*glimmer+down*(.036+.245*exp(-3.7*dot(spot,spot))));
    dockBody=c;
    if(toned)c+=line1*facet*.19;
    c+=vec3(.68,.88,1.)*line2*(.055+.27*tail*down);
+   c+=tint*sub*.062*max(0.,normal.x*drift);
    c*=1.-(.16+.24*down)*band(d-2.,3.+2.*down);
    c+=vec3(.91,.96,1.)*(rim*(.035+alignment*alignment*(.61+.27*down))+
       sub*(.05+(.08+.1*down)*head));
@@ -196,6 +232,22 @@ vec4 lens(vec2 local){
     c=temper(dockBody,c-dockBody,tint,day,down,thin,faint);
    }
   }
+  c=mix(dockBody,c,shine);
+ }
+ if(panel){
+  float veil=(.08+.135*max(amount,0.))*coat;
+  vec3 tone=mix(vec3(.028,.065,.13),vec3(.974,.985,1.),darkInk);
+  c=mix(c,tone,sat(veil+ambient*mix(.26*bright,.44*(1.-bright),darkInk)*coat));
+  c=mix(c,wall,bend*meniscus*.17);
+  c*=1.-.13*t*t;
+  float edge=rim*(.15+.76*facet)+line1*(.12+.28*head)+.075*line2;
+  vec3 gleam=edge*tint+.052*sub+.12*meniscus*tail;
+  vec3 effect=toned?temper(c,gleam,tint,day,down,thin,faint):c+gleam;
+  c=mix(c,effect,shine);
+ }
+ if(clarity>0.){
+  float edge=max(smoothstep(.08,.94,t),1.-smoothstep(.3,2.6,d));
+  c=mix(c,neutral,clarity*(1.-edge*.82));
  }
  c*=1.-darkInk*day*(.105*rim+.058*sub); float alpha=smoothstep(-aa,aa,d);
  return vec4(clamp(c,0.,1.)*alpha,alpha);
@@ -206,7 +258,16 @@ void main(){
   const vertex=`attribute vec2 pos;varying vec2 uvScreen;
   void main(){uvScreen=.5+pos*vec2(.5,-.5);gl_Position=vec4(pos,0.,1.);}`;
   // A single context services visible patches. No DOM screenshot or full-screen texture.
-  let gpu,failed=false;
+  let gpu,failed=false,warm=null;
+  // Only interaction-only glass with a background needs an idle start.
+  // No sampling, screen copy, repaint loop or frame submission.
+  function prepare(){
+    if(gpu||failed||warm!==null||!window.requestIdleCallback||document.hidden)return;
+    warm=requestIdleCallback(()=>{
+      warm=null;
+      if(!gpu&&!failed&&!document.hidden)try{gpu=start()}catch{failed=true}
+    })
+  }
   function start(){
     const canvas=document.createElement('canvas');
     const gl=canvas.getContext('webgl',{alpha:true,premultipliedAlpha:true,antialias:false,depth:false,stencil:false});
@@ -224,7 +285,7 @@ void main(){
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
     gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(0);
     const U={};
-    for(const k of ['box','stretch','light','atlasSize','kind','power','pulse','pixel','bend','focus','finish','thickness','frost','coat','darkInk','scene','frosted'])
+    for(const k of ['box','corners','amount','ambient','glint','shine','stretch','light','atlasSize','kind','power','pulse','pixel','bend','focus','finish','thickness','frost','coat','darkInk','clarity','smoothing','scene','frosted'])
       U[k]=gl.getUniformLocation(program,k);
     const textures=['scene','frosted'].map((key,i)=>{
       const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);
@@ -244,12 +305,104 @@ void main(){
     }};
   }
   let patch=document.createElement('canvas'), blur=document.createElement('canvas');
-  const warned=new WeakSet();
+  const warned=new WeakSet(),denied=new WeakSet();
   function resize(canvas,w,h){
+    // Shrink first so a change of orientation never allocates the two long edges together.
+    if(canvas.height>h)canvas.height=h;
     if(canvas.width!==w)canvas.width=w;
     if(canvas.height!==h)canvas.height=h;
   }
-  function draw(out,rect,g){
+  // Pack adjacent output rectangles into a bounded scratch surface. Reading it
+  // only after several draws avoids a GPU/2D handoff for each individual lens.
+  const border=32,limit=2097152;
+  let sheet=null;
+  function flush(){
+    if(!sheet?.copies.length)return;
+    const {canvas,gl}=gpu;
+    for(const [out,x,y,w,h,present] of sheet.copies){
+      try{
+        if(gl.isContextLost()){present(false);continue}
+        resize(out,w,h);
+        const display=out.getContext('2d');
+        display.globalCompositeOperation='copy';
+        display.drawImage(canvas,x,canvas.height-h-y,w,h,0,0,w,h);
+        present(true);
+      }catch{present(false)}
+    }
+    sheet.copies.length=sheet.x=sheet.y=sheet.row=0;
+  }
+  function place(canvas,w,h){
+    const side=sheet&&w<=1024&&h<=1024?1024:0;
+    let width=Math.max(w,side,canvas.width),height=Math.max(h,side,canvas.height);
+    if(width*height>limit){width=w;height=h}
+    if(canvas.width!==width||canvas.height!==height){
+      flush();
+      resize(canvas,width,height);
+    }
+    if(!sheet)return;
+    if(sheet.x+w>width){sheet.x=0;sheet.y+=sheet.row;sheet.row=0}
+    if(sheet.y+h>height)flush();
+  }
+  // A tile lives for this one frame only. A new source, blur radius, scale,
+  // overlay or clear colour always requires a fresh sample.
+  function batch(list){
+    if(list.length<3){
+      for(const d of list)d.present(q.optics.draw(d.surface,d.rect,d.g));
+      return;
+    }
+    // Bring interleaved independent buttons together. Each lens has its own
+    // output canvas. Drawing order within this queue does not change DOM stacking.
+    // Group *all* sample settings, even when two galleries are interleaved.
+    // Move the whole active group forward, keeping its shared tile intact.
+    const groups=new Map(),buckets=[];
+    for(const d of list){
+      const c=d.g.cfg;
+      let sources=groups.get(c.backdrop);
+      if(!sources)groups.set(c.backdrop,sources=new Map());
+      const key=[c.material,c.frost,c.quality,c.backgroundColor].join('|');
+      let bucket=sources.get(key);
+      if(!bucket){bucket={active:false,rows:[]};sources.set(key,bucket);buckets.push(bucket)}
+      if(d.g.a>.08)bucket.active=true;
+      bucket.rows.push(d)
+    }
+    let cursor=0;
+    for(const active of [true,false])for(const bucket of buckets)
+      if(bucket.active===active)for(const row of bucket.rows)list[cursor++]=row;
+    sheet={x:0,y:0,row:0,copies:[]};
+    try{
+      for(let i=0;i<list.length;){
+        const first=list[i],{cfg}=first.g,b=first.rect;
+        let end=i+1;
+        const rect={left:b.left-border,top:b.top-border,width:b.width+2*border,height:b.height+2*border};
+        if(b.width>0&&b.height>0&&rect.width<=512&&rect.height<=1216){
+          while(end<list.length){
+            const next=list[end],c=next.g.cfg,r=next.rect;
+            if(c.backdrop!==cfg.backdrop||c.material!==cfg.material||c.frost!==cfg.frost||
+                c.quality!==cfg.quality||c.backgroundColor!==cfg.backgroundColor)break;
+            const x=Math.min(rect.left,r.left-border),y=Math.min(rect.top,r.top-border);
+            const width=Math.max(rect.left+rect.width,r.right+border)-x;
+            const height=Math.max(rect.top+rect.height,r.bottom+border)-y;
+            if(width>512||height>1216)break;
+            Object.assign(rect,{left:x,top:y,width,height});
+            end++;
+          }
+        }
+        // Keep the allocation stable as a row enters or leaves a scrolling column.
+        if(end-i>1){
+          rect.width=Math.ceil(rect.width/64)*64;
+          rect.height=rect.height>600?1216:Math.ceil(rect.height/128)*128;
+        }
+        const tile=end-i>1?{rect,ready:false}:null;
+        while(i<end){
+          const d=list[i++];
+          if(!q.optics.draw(d.surface,d.rect,d.g,tile,d.present))d.present(false);
+        }
+      }
+    }finally{
+      try{flush()}finally{sheet=null}
+    }
+  }
+  function draw(out,rect,g,tile,present){
     if(!rect.width||!rect.height||rect.width>4096||rect.height>4096||failed)return false;
     if(!gpu)try{gpu=start()}catch(err){
       failed=true;console.warn('Qyin glass: using layered appearance.',err.message);return false;
@@ -257,49 +410,89 @@ void main(){
     const {gl,U,canvas}=gpu;
     if(gl.isContextLost())return false;
     const {cfg,kind,a}=g;
-    const d=Math.min(devicePixelRatio||1,cfg.quality==='high'?3:cfg.quality==='standard'?1.25:2);
-    const border=32,w=rect.width,h=rect.height,tw=w+2*border,th=h+2*border;
-    const W=Math.ceil(w*d),H=Math.ceil(h*d),rate=Math.min(d,cfg.quality==='standard'?1:1.4);
-    const r={left:rect.left-border,top:rect.top-border,width:tw,height:th};
-    const bg=cfg.backdrop;
+    const d=Math.min(devicePixelRatio||1,cfg.quality==='standard'?1.25:3,Math.sqrt(limit/(rect.width*rect.height)),4096/Math.max(rect.width,rect.height));
+    const w=rect.width,h=rect.height;
+    const bounds=tile?.rect||{left:rect.left-border,top:rect.top-border,width:w+2*border,height:h+2*border};
+    const W=Math.ceil(w*d),H=Math.min(Math.ceil(h*d),Math.floor(limit/W)),rate=Math.min(d,cfg.quality==='standard'?1:1.4);
+    const bg=cfg.backdrop,amount=cfg.material??-1;
+    if(denied.has(bg))return false;
+    const radius=amount<0?1.7*cfg.frost:(.8+15*amount)*cfg.frost;
+    const scale=Math.min(rate,.8,1.7/Math.max(1,radius));
+    // Register the prefilter with the viewport, independent of batch membership.
+    const step=Math.max(1,Math.round(rate/scale)),pitch=step/rate;
+    const left=Math.floor(bounds.left/pitch)*pitch,top=Math.floor(bounds.top/pitch)*pitch;
+    const bw=Math.ceil((bounds.width+pitch)/pitch),bh=Math.ceil((bounds.height+pitch)/pitch);
+    const tw=bw*pitch,th=bh*pitch;
+    const r={left,top,width:tw,height:th};
+    if(tw*th*rate*rate>3276800)return false;
     try{
-      resize(patch,Math.ceil(tw*rate),Math.ceil(th*rate));
-      const c=patch.getContext('2d',{alpha:false});
-      c.save();
-      try{
-        c.setTransform(patch.width/tw,0,0,patch.height/th,0,0);
-        c.fillStyle=cfg.backgroundColor||'#17222c';c.fillRect(0,0,tw,th);
-        c.translate(-r.left,-r.top);
-        if(typeof bg==='function'){c.save();try{if(bg(c,r)===false)return false}finally{c.restore()}}
-        else{
-          const b=bg.getBoundingClientRect();
-          if(!b.width||!b.height||bg.complete===false)return false;
-          c.drawImage(bg,b.left,b.top,b.width,b.height);
+      if(!tile?.ready){
+        resize(patch,bw*step,bh*step);
+        const c=patch.getContext('2d',{alpha:false});
+        c.save();
+        try{
+          c.setTransform(patch.width/tw,0,0,patch.height/th,0,0);
+          c.fillStyle=cfg.backgroundColor||'#17222c';c.fillRect(0,0,tw,th);
+          c.translate(-r.left,-r.top);
+          if(typeof bg==='function'){c.save();try{if(bg(c,r)===false)return false}finally{c.restore()}}
+          else{
+            const b=bg.getBoundingClientRect();
+            if(!b.width||!b.height||bg.complete===false)return false;
+            // Respect centred cover/contain for a borderless photo or video.
+            // Arbitrary transforms and layered backgrounds need a host painter.
+            if(bg.tagName==='VIDEO'||bg.tagName==='IMG'){
+              const css=getComputedStyle(bg),fit=css.objectFit;
+              const iw=bg.videoWidth||bg.naturalWidth,ih=bg.videoHeight||bg.naturalHeight;
+              if(!iw||!ih)return false;
+              if(fit==='cover'||fit==='contain'){
+                const scale=(fit==='cover'?Math.max:Math.min)(b.width/iw,b.height/ih);
+                const [px,py]=css.objectPosition.split(' ');
+                const offset=(token,space)=>token?.endsWith('%')?parseFloat(token)*space/100:
+                  token?.endsWith('px')?parseFloat(token):space/2;
+                c.beginPath();c.rect(b.left,b.top,b.width,b.height);c.clip();
+                c.drawImage(bg,b.left+offset(px,b.width-iw*scale),b.top+offset(py,b.height-ih*scale),iw*scale,ih*scale);
+              }else c.drawImage(bg,b.left,b.top,b.width,b.height);
+            }else c.drawImage(bg,b.left,b.top,b.width,b.height);
+          }
+          g.overlay?.(c,rect);
+        }finally{c.restore()}
+        // Downsample into a small filtered texture before displacing the ray.
+        resize(blur,bw,bh);
+        const f=blur.getContext('2d',{alpha:false});
+        f.globalCompositeOperation='copy';
+        f.filter=radius>0?'blur('+Math.max(.4,radius/pitch)+'px)':'none';
+        f.drawImage(patch,0,0,blur.width,blur.height);
+        for(const [i,src] of [patch,blur].entries()){
+          gl.activeTexture(gl.TEXTURE0+i);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);
         }
-        g.overlay?.(c,rect);
-      }finally{c.restore()}
-      // Downsample into a small filtered texture before displacing the ray.
-      const scale=.64/Math.max(.64,cfg.frost);
-      resize(blur,Math.ceil(tw*scale),Math.ceil(th*scale));
-      const f=blur.getContext('2d',{alpha:false});
-      f.filter=cfg.frost>0?'blur('+Math.max(.4,1.7*cfg.frost*scale)+'px)':'none';
-      f.drawImage(patch,0,0,blur.width,blur.height);
-      if(canvas.width<W)canvas.width=W;
-      if(canvas.height<H)canvas.height=H;
-      gl.viewport(0,0,W,H);
-      for(const [i,src] of [patch,blur].entries()){
-        gl.activeTexture(gl.TEXTURE0+i);
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);
+        if(tile)tile.ready=true;
       }
-      gl.uniform4f(U.box,tw/2,th/2,w/2,h/2);
+      cfg.sampleLabel?.(patch,(rect.left-r.left)*rate,(rect.top-r.top)*rate,w*rate,h*rate);
+      place(canvas,W,H);
+      if(gl.drawingBufferWidth<canvas.width||gl.drawingBufferHeight<canvas.height)return false;
+      gl.viewport(sheet?.x||0,sheet?.y||0,W,H);
+      const centerX=rect.left-r.left+w/2;
+      gl.uniform4f(U.box,centerX,rect.top-r.top+h/2,w/2,h/2);
+      const scaleX=w/(g.w*g.sx),scaleY=h/(g.h*g.sy);
+      const rr=Math.min(w/g.sx,h/g.sy)/2;
+      gl.uniform4f(U.corners,...(g.radii?g.radii.map(n=>n*Math.min(scaleX,scaleY)):[rr,rr,rr,rr]));
+      gl.uniform1f(U.shine,cfg.shine);gl.uniform1f(U.amount,amount);
+      gl.uniform1f(U.ambient,cfg.ambient?1:0);gl.uniform1f(U.glint,cfg.glint&&!cfg.reduced?1:0);
       gl.uniform2f(U.atlasSize,tw,th);gl.uniform2f(U.stretch,g.sx,g.sy);gl.uniform2f(U.light,g.lx,g.ly);
       gl.uniform1f(U.power,a);gl.uniform1f(U.pixel,1/d);gl.uniform1f(U.pulse,g.pulse);
-      gl.uniform1f(U.focus,tw/2);gl.uniform1f(U.bend,cfg.refraction);
-      gl.uniform1f(U.kind,({base:1,pill:2,thumb:3})[kind]||0);
+      gl.uniform1f(U.focus,centerX);gl.uniform1f(U.bend,cfg.refraction);
+      gl.uniform1f(U.kind,({base:1,pill:2,thumb:3,panel:4})[kind]||0);
       gl.uniform1f(U.finish,({crystal:0,soft:1,subtle:2})[cfg.reflection]??1);
       gl.uniform1f(U.thickness,cfg.thickness);gl.uniform1f(U.frost,cfg.frost);gl.uniform1f(U.coat,cfg.opacity);
+      gl.uniform1f(U.clarity,cfg.clarity);gl.uniform1f(U.smoothing,cfg.smoothing);
       gl.uniform1f(U.darkInk,cfg.darkInk?1:0);
       gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      if(sheet){
+        sheet.copies.push([out,sheet.x,sheet.y,W,H,present]);
+        sheet.x+=W;sheet.row=Math.max(sheet.row,H);
+        return true;
+      }
       resize(out,W,H);
       const display=out.getContext('2d');
       display.globalCompositeOperation='copy';
@@ -307,12 +500,49 @@ void main(){
       return !gl.isContextLost();
     } catch(err){
       // Cross-origin resources can taint a canvas. Do not contaminate the next lens.
+      // Don't attempt another upload on every video frame after a denied read.
+      // The next media load or a fresh subscription clears this source only.
+      if(err.name==='SecurityError'&&!g.overlay&&(bg?.tagName==='VIDEO'||bg?.tagName==='IMG'))denied.add(bg);
       patch.width=1;blur.width=1;
       if(!warned.has(out)){warned.add(out);console.warn('Qyin glass: unavailable background.',err.message)}
       return false;
     }
   }
-  q.optics={draw,dispose(){const old=gpu;gpu=null;old?.close();failed=false;patch.width=blur.width=1},
+  // Draw a complex, registered backdrop once per revision. The host only
+  // supplies its background layer. Device pixels and lifetime are bounded.
+  q.sharedBackdrop=(host,paint)=>{
+    const canvas=document.createElement('canvas');
+    let dirty=true,disposed=false,box,frame=-1;
+    function source(ctx){
+      if(disposed)return false;
+      if(frame!==q.frameId||dirty){
+        frame=q.frameId;
+        const rect=host.getBoundingClientRect();
+        if(!rect.width||!rect.height){dirty=true;return false}
+        const {left,top,width:w,height:h}=rect;
+        if(dirty||!box||box.width!==w||box.height!==h){
+          const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(2097152/(w*h)),4096/Math.max(w,h));
+          resize(canvas,Math.ceil(w*ratio),Math.ceil(h*ratio));
+          const layer=canvas.getContext('2d');
+          layer.save();
+          try{
+            layer.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+            layer.clearRect(0,0,w,h);
+            if(paint(layer,w,h)===false){dirty=true;return false}
+            dirty=false;
+          }catch(e){dirty=true;throw e}
+          finally{layer.restore()}
+        }
+        box={left,top,width:w,height:h};
+      }
+      ctx.drawImage(canvas,box.left,box.top,box.width,box.height);
+    }
+    const cache=q.registerBackdrop(source);
+    source.invalidate=()=>{if(!disposed){dirty=true;cache.publish()}};
+    source.dispose=()=>{disposed=true;cache.dispose();canvas.width=canvas.height=1};
+    return source;
+  };
+  q.optics={draw,batch,prepare,denied,get unavailable(){return failed},dispose(){if(warm!==null){cancelIdleCallback(warm);warm=null}const old=gpu;gpu=null;old?.close();failed=false;patch.width=blur.width=1},
     get canvas(){return gpu?.canvas}};
   q.refresh();
 })(window.QyinGlass);

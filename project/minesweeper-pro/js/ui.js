@@ -202,12 +202,21 @@
     '#btn-face', '#btn-guide-ok',
     '#btn-result-home', '#btn-result-rank', '#btn-result-new', '#btn-result-replay',
     '#btn-result-next', '#btn-result-settle',
-    '#dialog-cancel', '#dialog-alt', '#dialog-ok',
+    '#dialog-cancel', '#dialog-alt', '#dialog-ok', '#btn-formulas', '#formula-close', '#formula-ok',
     '#btn-delete-cancel', '#btn-delete-confirm', '[data-delete]', '[data-clear]',
     '.dev-tool', '#dev-level-prev', '#dev-level-go', '#dev-level-next'
   ];
   var GLASS_TAB_SELECTORS = ['#skin-seg', '#theme-seg', '#speed-seg', '#mode-seg', '#stats-tabs'];
   var GLASS_LABEL_SELECTORS = ['#hud-mines', '#hud-mix', '#hud-time', '#winrate'];
+
+  /* schema 3 工作台配置按类型映射到本项目的真实实例（见 glass/project.json）。
+   * 只覆盖工作台明确给出的属性，其余手感继续跟随项目默认。 */
+  var GLASS_BUTTON_OPTIONS = { '#btn-start': { material: 0 } };
+  var GLASS_SEEK_OPTIONS = {
+    material: 0, reflection: 'soft', elasticity: 1,
+    stretch: 1, follow: 1, damping: 1, release: 1
+  };
+  var GLASS_FLIGHT_OPTIONS = { material: 0 };
 
   function copyAttributes(from, to) {
     Array.prototype.forEach.call(from.attributes, function (a) {
@@ -309,7 +318,7 @@
       Array.prototype.forEach.call(document.querySelectorAll(sel), function (el) {
         if (!Glass.get(el)) {
           markGlassGlyphs(el);
-          Glass.button(el);
+          Glass.button(el, GLASS_BUTTON_OPTIONS[sel] || {});
           glassButtons.push(el);
         }
       });
@@ -345,6 +354,8 @@
   /** 面板从 hidden 变为可见后，原本 0 尺寸的镜片需要重新测量，否则按钮背景会消失 */
   function refreshGlassIn(root) {
     if (!Glass || !glassMounted || !root) return;
+    // 先唤醒暂停镜片，再等一帧测量尺寸；避免面板滑入动画期间按钮只剩文字。
+    if (Glass.resumeIn) Glass.resumeIn(root);
     setTimeout(function () {
       Array.prototype.forEach.call(root.querySelectorAll('.qg-host'), function (host) {
         if (host.clientWidth <= 0 || host.clientHeight <= 0) return;
@@ -357,6 +368,7 @@
   function mountGlassControls() {
     if (!Glass || glassMounted || settings.skin !== 'glass') return;
     Glass.configure({
+      tabMode: 'smooth',
       reflection: 'soft', appearance: 'persistent', quality: 'light',
       theme: resolvedTheme(), frost: 0.8, thickness: 0.7
     });
@@ -374,21 +386,31 @@
       }
     });
     Array.prototype.forEach.call(document.querySelectorAll('.m-range'), function (el) {
-      if (!Glass.get(el)) Glass.slider(el);
+      if (!Glass.get(el)) Glass.slider(el, GLASS_SEEK_OPTIONS);
     });
+    // 工作台 game.flight 按类型映射到棋盘容器，新增 surface 实例，不改棋盘业务与格子事件。
+    var board = $('board');
+    if (board && !Glass.get(board)) Glass.surface(board, GLASS_FLIGHT_OPTIONS);
     glassMounted = true;
     syncSwitches();
   }
 
-  /** 标签栏横向溢出时支持鼠标按住拖动滚动（触屏/滚轮由 CSS overflow 原生处理）。
-   *  玻璃 pill 手势在溢出时已放行指针，这里接管横向拖拽；位移超阈值后屏蔽误触点击。 */
+  /** 标签栏溢出时的整体拖动：鼠标任意位置、触屏非选中按钮位置。
+   *  触屏按住蓝色选中按钮由玻璃组件接管镜片拖动，边缘停顿后自动滚动；
+   *  其余触屏位置在这里横向滚动，纵向仍交给浏览器原生滚动。 */
   function enableTabsDragScroll(el) {
     if (!el || el.__qgDragScroll) return;
     var st = { down: false, x: 0, left: 0, moved: false };
     el.__qgDragScroll = st;
     el.addEventListener('pointerdown', function (e) {
-      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      var touch = e.pointerType === 'touch';
+      if (!touch && (e.pointerType !== 'mouse' || e.button !== 0)) return;
       if (el.scrollWidth <= el.clientWidth + 1) return;
+      if (touch) {
+        var selected = el.querySelector('.is-on[data-qg-tab], [aria-selected="true"][data-qg-tab]');
+        var tab = e.target.closest ? e.target.closest('[data-qg-tab]') : null;
+        if (selected && tab === selected) return; // 选中按钮交给玻璃组件
+      }
       st.down = true; st.x = e.clientX; st.left = el.scrollLeft; st.moved = false;
     }, true);
     el.addEventListener('pointermove', function (e) {
@@ -398,13 +420,22 @@
       st.moved = true;
       el.scrollLeft = st.left - dx;
     }, true);
-    var end = function () { st.down = false; };
+    // 玻璃组件自己的 click 监听在宿主上更早注册，必须在 document 捕获阶段拦住拖拽后的误选。
+    function blockClick(e) {
+      window.removeEventListener('click', blockClick, true);
+      if (!st.moved) return;
+      st.moved = false;
+      e.stopImmediatePropagation(); e.preventDefault();
+    }
+    var end = function () {
+      st.down = false;
+      if (st.moved) {
+        window.addEventListener('click', blockClick, true);
+        setTimeout(function () { window.removeEventListener('click', blockClick, true); }, 0);
+      }
+    };
     el.addEventListener('pointerup', end, true);
     el.addEventListener('pointercancel', end, true);
-    // 拖拽结束后屏蔽这一次 click，避免松手误选标签
-    el.addEventListener('click', function (e) {
-      if (st.moved) { st.moved = false; e.stopPropagation(); e.preventDefault(); }
-    }, true);
   }
 
   function unmountGlassControls() {
@@ -521,6 +552,24 @@
     d.classList.remove('is-open');
     setTimeout(function () { d.hidden = true; }, 200);
     if (dialogResolve) { var r = dialogResolve; dialogResolve = null; r(v); }
+  }
+
+  function openFormulaDialog() {
+    var d = $('formula-dialog');
+    if (!d || !d.hidden) return;
+    d.hidden = false;
+    requestAnimationFrame(function () { d.classList.add('is-open'); });
+    refreshGlassIn(d);
+    setTimeout(function () { $('formula-close').focus({ preventScroll: true }); }, 0);
+  }
+  function closeFormulaDialog() {
+    var d = $('formula-dialog');
+    if (!d || d.hidden) return;
+    d.classList.remove('is-open');
+    setTimeout(function () {
+      d.hidden = true;
+      $('btn-formulas').focus({ preventScroll: true });
+    }, 200);
   }
 
   /* ---------------- 底部面板 ---------------- */
@@ -1026,9 +1075,19 @@
     syncDevUI();
   }
 
-  /** 本局胜率：先消去逻辑可推格，只对真正需要猜的格子估算存活概率 */
+  /** 本局胜率：基于可见信息精确后验采样一致雷区，模拟「先推理、受阻时最小风险猜」的通关率 */
   function setWinRate(rate, guess, mines, suffix) {
-    $('winrate-value').textContent = Math.round(rate * 1000) / 10 + '%';
+    if (!(rate >= 0)) rate = 0;
+    if (rate > 1) rate = 1;
+    var pct;
+    if (rate >= 1) pct = 100;
+    else if (rate <= 0) pct = 0;
+    else {
+      pct = Math.round(rate * 100);
+      if (pct >= 100) pct = 99;
+      else if (pct <= 0) pct = 1;
+    }
+    $('winrate-value').textContent = pct + '%';
     $('winrate-detail').textContent = suffix || ('待猜 ' + guess + ' 格 · ' + mines + ' 雷');
   }
 
@@ -1048,84 +1107,161 @@
     return { state: solveStateBuf, adj: solveAdjBuf };
   }
 
+  var WR_TARGET = 150;       // 单次估算的目标采样局数
+  var WR_SYNC_MS = 7;        // 同步先跑一小段，避免拖慢点击
+  var WR_ASYNC_BUDGET = 160; // 异步细化最长时间（毫秒），超时保留当前估计
+  var wrJob = null;
+  var wrTimer = 0;
+  var wrToken = 0;
+
+  function cancelWinRateJob() {
+    wrToken++;
+    wrJob = null;
+    if (wrTimer) { clearTimeout(wrTimer); wrTimer = 0; }
+  }
+
+  /** 小样本时用拉普拉斯平滑，避免刚创建任务时 0/6 之类的极端闪烁 */
+  function wrDisplayRate(st) {
+    if (st.samples >= 48) return st.wins / st.samples;
+    return (st.wins + 0.5) / (st.samples + 1);
+  }
+
+  function visibleWinSeed(state, adj, N, totalMines) {
+    var h = (2166136261 ^ (totalMines | 0)) >>> 0;
+    for (var i = 0; i < N; i++) {
+      var s = state[i];
+      if (s === 0) continue;
+      h ^= (i * 3 + s * 7 + (s === 1 ? (adj[i] + 1) * 11 : 0));
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+
+  function scheduleWinRateStep() {
+    if (wrTimer) return;
+    wrTimer = setTimeout(function () {
+      wrTimer = 0;
+      var j = wrJob;
+      if (!j || j.token !== wrToken) return;
+      if (!game || j.game !== game || game.status !== 'playing') { wrJob = null; return; }
+      var t0 = Date.now();
+      var st;
+      do {
+        st = j.job.run(3);
+      } while (st.samples < j.target && Date.now() - t0 < 8);
+      if (!wrJob || wrJob !== j || wrToken !== j.token) return;
+      setWinRate(wrDisplayRate(st), j.guessN, j.mineLeftN);
+      var elapsed = Date.now() - j.start;
+      if (st.samples < j.target && elapsed < WR_ASYNC_BUDGET) scheduleWinRateStep();
+      else wrJob = null;
+    }, 10);
+  }
+
   function updateWinRate() {
     if (!game) return;
     var box = $('winrate');
-    if (box && box.hidden) return; // 关闭显示时不做全盘统计
+    if (box && box.hidden) { cancelWinRateJob(); return; } // 关闭显示时不做全盘统计
 
-    if (!game.generated) { setWinRate(1, 0, 0, '首击安全 · ' + game.mines + ' 雷'); return; }
-    if (game.status === 'won') { setWinRate(1, 0, 0, '本局已获胜'); return; }
-    if (game.status === 'lost') { setWinRate(0, 0, 0, '本局已结束'); return; }
+    if (!game.generated) { cancelWinRateJob(); setWinRate(1, 0, 0, '首击安全 · ' + game.mines + ' 雷'); return; }
+    if (game.status === 'won') { cancelWinRateJob(); setWinRate(1, 0, 0, '本局已获胜'); return; }
+    if (game.status === 'lost') { cancelWinRateJob(); setWinRate(0, 0, 0, '本局已结束'); return; }
 
+    var bufs = solverBuffers(game.N);
+    var state = bufs.state, adj = bufs.adj;
+    state.fill(0);
+    adj.fill(-1);
     var revealed = 0, validFlags = 0;
     var flagMix = { single: 0, double: 0, triple: 0 };
+    // 只使用玩家当前真正可见的信息：已翻开格的数字 + 判定有效的旗。
+    // 未翻开格的 adj 保持 -1，概率引擎与胜率模拟都不会读取它的数字。
     for (var i = 0; i < game.N; i++) {
-      if (game.cells[i] === Game.REVEALED) revealed++;
-      if (!validFlagAt(i)) continue;
-      validFlags++;
-      var w = game.flagMarks[i];
-      if (w === 1) flagMix.single++;
-      else if (w === 2) flagMix.double++;
-      else if (w === 3) flagMix.triple++;
+      if (game.cells[i] === Game.REVEALED) {
+        state[i] = 1;
+        adj[i] = game.adj[i];
+        revealed++;
+      } else if (validFlagAt(i)) {
+        state[i] = 2;
+        validFlags++;
+        var w = game.flagMarks[i];
+        if (w === 1) flagMix.single++;
+        else if (w === 2) flagMix.double++;
+        else if (w === 3) flagMix.triple++;
+      }
     }
 
-    var guess, mineLeft, suffix;
-    var analyzed = false;
-    var uncertain = false; // 求解器未能完全判定歧义区，需要折扣，避免虚高
+    cancelWinRateJob();
 
     if (game.multiMine) {
       // 复雷以「雷格」为单位：三档剩余按 mineMix 减去有效旗，无效旗退回待猜
       var mix = game.mineMix || {};
-      mineLeft = Math.max(0, (mix.single || 0) - flagMix.single) +
+      var mixLeft = Math.max(0, (mix.single || 0) - flagMix.single) +
         Math.max(0, (mix.double || 0) - flagMix.double) +
         Math.max(0, (mix.triple || 0) - flagMix.triple);
-      guess = Math.max(0, game.N - revealed - validFlags);
-      suffix = '待猜 ' + guess + ' 格 · ' + mineLeft + ' 雷格';
-      analyzed = true;
+      var mixGuess = Math.max(0, game.N - revealed - validFlags);
+      var mixRate = mixGuess > 0 ? Math.max(0, mixGuess - mixLeft) / mixGuess : 1;
+      setWinRate(mixRate, mixGuess, mixLeft, '待猜 ' + mixGuess + ' 格 · ' + mixLeft + ' 雷格');
+      return;
+    }
+
+    // 经典模式：当前可见信息下的精确后验 + 通关概率蒙特卡洛估算
+    var r = Solver.analyzeProbabilities({
+      rows: game.rows, cols: game.cols, state: state, adj: adj,
+      totalMines: game.mines, nb: game.nb
+    });
+    var guessN, mineLeftN;
+    if (r.valid) {
+      guessN = r.unknown;
+      mineLeftN = Math.max(0, r.minesLeft);
+      // 没有待猜格 / 剩余未知格全是雷 / 没有未确定雷 → 必然已可通关
+      if (guessN === 0 || mineLeftN === 0 || mineLeftN >= guessN) {
+        setWinRate(1, guessN, mineLeftN);
+        return;
+      }
     } else {
-      var bufs = solverBuffers(game.N);
-      var state = bufs.state, adj = bufs.adj;
-      state.fill(0);
-      // 与自动插旗一致：胜率也必须站在「玩家当前实际可见」的信息上。
-      // 只有真正翻开的格子才有可见数字；未翻开格 adj=-1，求解器不会读取它的数字，
-      // 避免把逻辑推定安全的隐藏格当已知，虚增 knownMines、高估胜率。
-      adj.fill(-1);
-      for (var k = 0; k < game.N; k++) {
-        if (game.cells[k] === Game.REVEALED) { state[k] = 1; adj[k] = game.adj[k]; }
-        else if (validFlagAt(k)) state[k] = 2;
-      }
-      // 不用 basicOnly：全局规则（剩余雷数=0 或=未知格数）是玩家可做的直接推理，
-      // 插旗后据此得出"剩余全安全"才符合直觉。信息泄露已由上面的 adj=-1 阻止。
-      var r = Solver.analyzeVisible({
-        rows: game.rows, cols: game.cols, mine: game.mine, adj: adj,
-        state: state, totalMines: game.mines, nb: game.nb, nodeCap: 8000
+      // 可见信息自相矛盾时的保守回退：按未知格安全比例
+      guessN = Math.max(0, game.N - revealed - validFlags);
+      mineLeftN = Math.max(0, game.mines - validFlags);
+      var safeN = Math.max(0, guessN - mineLeftN);
+      setWinRate(guessN > 0 ? safeN / guessN : 1, guessN, mineLeftN);
+      return;
+    }
+
+    // 无猜模式：布局保证从首击起可纯逻辑通关，后续翻开的格只会增加一致线索，必胜率即 100%
+    if (game.noGuess) { setWinRate(1, guessN, mineLeftN); return; }
+
+    var job = null;
+    try {
+      job = Solver.createWinProbJob({
+        rows: game.rows, cols: game.cols, state: state, adj: adj,
+        totalMines: game.mines, nb: game.nb,
+        seed: visibleWinSeed(state, adj, game.N, game.mines)
       });
-      if (!r.invalid) {
-        guess = r.unknown;
-        mineLeft = Math.max(0, game.mines - r.knownMines);
-        uncertain = guess > 0 && !r.solved;
-        // 求解器未完全求解时仍可能有雷藏在待猜格里，不能因已找到全部雷就报 100%
-        if (uncertain) mineLeft = Math.max(1, mineLeft);
-        analyzed = true;
-      }
+    } catch (e) {
+      job = null;
     }
+    if (!job || !job.ok) {
+      // 极端复杂局面估算器不可用：退回按未知格安全比例的保守估计（不虚报 100%）
+      var safeN2 = Math.max(0, guessN - mineLeftN);
+      setWinRate(guessN > 0 ? safeN2 / guessN : 1, guessN, mineLeftN);
+      return;
+    }
+    if (job.trivial) { setWinRate(1, guessN, mineLeftN); return; }
 
-    if (!analyzed) {
-      guess = Math.max(0, game.N - revealed - validFlags);
-      mineLeft = Math.max(0, game.mines - validFlags);
-    }
-
-    var safe = Math.max(0, guess - mineLeft);
-    var rate = guess > 0 ? safe / guess : 1;
-    // 未完全求解时，歧义区里仍有雷且玩家需连续避开，简单占比会虚高：
-    // 用「连续挖到全部安全格」的几何平均做温和折扣，歧义区越大折扣越明显。
-    if (uncertain && safe > 0 && guess > 1) {
-      var prod = 1;
-      for (var z = 0; z < safe; z++) prod *= (safe - z) / (guess - z);
-      var perStep = Math.pow(prod, 1 / safe);
-      rate = rate * 0.5 + perStep * 0.5;
-    }
-    setWinRate(rate, guess, mineLeft, suffix);
+    var entry = {
+      token: wrToken, game: game, job: job,
+      guessN: guessN, mineLeftN: mineLeftN,
+      target: WR_TARGET, start: Date.now()
+    };
+    wrJob = entry;
+    // 同步先跑一小段：小棋盘可立即得到稳定结果，大棋盘只花几毫秒
+    var t0 = Date.now();
+    var st;
+    do {
+      st = job.run(1);
+    } while (st.samples < 24 && Date.now() - t0 < WR_SYNC_MS);
+    setWinRate(wrDisplayRate(st), guessN, mineLeftN);
+    if (st.samples < WR_TARGET) scheduleWinRateStep();
+    else wrJob = null;
   }
 
   /** 自动插旗：仅标记当前可见约束下逻辑必然的雷，不猜雷 */
@@ -1350,8 +1486,10 @@
     var N = b.rows * b.cols;
     var baseCells = Math.max(1, b.mineCells || b.mines);
     var step = Math.max(1, Math.round(baseCells * 0.06));
-    // 后期雷数控制在三成左右，避免高密度导致体验下降
-    var maxCells = Math.max(baseCells, Math.floor(N * 0.32));
+    // 无猜布局可稳定生成到约 38% 密度；开启无猜时后期关卡用更高上限，
+    // 其余模式仍维持三成左右，避免高密度导致体验下降。
+    var capRatio = (settings.noGuess && !settings.multiMine && !settings.hellMode) ? 0.36 : 0.32;
+    var maxCells = Math.max(baseCells, Math.floor(N * capRatio));
     var cells = Math.min(maxCells, baseCells + (level - 1) * step);
     var cfg = {};
     Object.keys(b).forEach(function (k) { cfg[k] = b[k]; });
@@ -2609,10 +2747,17 @@
     $('dialog').addEventListener('click', function (e) {
       if (e.target === $('dialog')) closeDialog(false);
     });
+    $('btn-formulas').addEventListener('click', function () { Sound.play('tap'); openFormulaDialog(); });
+    $('formula-close').addEventListener('click', closeFormulaDialog);
+    $('formula-ok').addEventListener('click', closeFormulaDialog);
+    $('formula-dialog').addEventListener('click', function (e) {
+      if (e.target === $('formula-dialog')) closeFormulaDialog();
+    });
 
     // 键盘
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
+        if (!$('formula-dialog').hidden) { closeFormulaDialog(); return; }
         if (!$('dialog').hidden) { closeDialog(false); return; }
         if (!$('guide').hidden) { hideGuide(); return; }
         if (anySheetOpen()) { closeSheets(); return; }

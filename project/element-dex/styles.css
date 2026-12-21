@@ -1,6 +1,7 @@
 /* 元素周期表 · 界面样式
-   设计基线：中性灰阶 + 单一主色；液态玻璃由青音运行时与 .glass-bg 承载，
-   页面本身不叠加装饰性渐变。间距遵循 8px 栅格。 */
+   设计基线：中性灰阶 + 单一主色；液态玻璃由青音 3.0 运行时与卡片/符号的
+   .glass-bg 承载，详情弹窗主玻璃层由青音 surface 挂载。页面不叠加装饰性渐变。
+   间距遵循 8px 栅格。 */
 
 :root {
   --bg: #eef0f3;
@@ -108,21 +109,27 @@ button { color: inherit; }
 
 .topbar-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 
+/* 搜索框：外壳完全交给青音 surface 3.0 镜片（material:0），
+   宿主不再画背景、边框或渐变，避免与 lens 双层重叠 */
 .search-wrap {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 8px;
   height: 40px;
   padding: 0 12px;
   min-width: 224px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: 10px;
-  background: var(--surface-2);
+  background: transparent;
   color: var(--text-mute);
 }
-.search-wrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.search-wrap svg { width: 16px; height: 16px; flex: 0 0 16px; }
-.search-wrap input {
+.search-wrap:focus-within { box-shadow: 0 0 0 3px var(--accent-soft); }
+.search-wrap > svg, .search-wrap > input, .search-wrap > .search-kbd { position: relative; z-index: 1; }
+.search-wrap > svg { width: 16px; height: 16px; flex: 0 0 16px; }
+.search-wrap > input {
   flex: 1 1 auto; min-width: 0; border: 0; outline: 0;
   background: transparent; color: var(--text); font-size: 13px;
 }
@@ -196,6 +203,18 @@ button { color: inherit; }
 .text-button:hover { color: var(--accent); }
 .close-button { width: 40px; height: 40px; padding: 0; }
 .close-button svg { width: 16px; height: 16px; }
+
+/* 青音镜片就绪前的静态玻璃兜底；lens 真正渲染后自动隐去，不产生双层叠加。
+   这样即使系统「减少透明度」或镜片初始化失败，筛选栏与按钮仍有玻璃质感 */
+.filter-tabs, .text-button { position: relative; isolation: isolate; }
+.filter-tabs::before, .text-button::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--surface-2) 86%, transparent);
+  box-shadow: inset 0 1px 0 var(--lg-border), 0 4px 14px rgba(18, 24, 34, .07);
+}
+html.glass-ready .filter-tabs:has(> .qg-lens.qg-rendered)::before,
+html.glass-ready .text-button:has(> .qg-lens.qg-rendered)::before { display: none; }
 
 /* 玻璃控件的底层原生视觉全部移除，只由青音镜片呈现 */
 .qg-host.qg-button, .qg-host.qg-tabs, .qg-host.qg-switch {
@@ -360,19 +379,12 @@ html:not([data-theme="dark"]) .element .mass { color: #565e69; }
   border: 0; border-radius: 20px; background: transparent; color: var(--text);
   box-shadow: none; overflow: hidden;
 }
-.detail-dialog .glass-bg {
-  position: absolute; inset: 0; z-index: -1;
-  border-radius: inherit;
-  border: 1px solid var(--lg-border);
-  background: var(--lg-tint);
-  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-saturate));
-  backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-saturate));
-  box-shadow: var(--lg-shadow);
-}
-/* 磨砂遮罩交给独立 .dialog-veil 承载，::backdrop 保持透明，避免瞬间出现 */
+/* 弹窗主玻璃层由青音 surface 3.0 挂载在 .glass-content（material:0 水晶），
+   青音自带 lens/light，无需再叠自定义 .glass-bg；磨砂由独立 .dialog-veil 承载 */
 .detail-dialog::backdrop { background: transparent; }
 .detail-dialog .glass-content {
   position: relative; z-index: 1;
+  border-radius: inherit;
   display: flex; flex-direction: column; max-height: inherit;
 }
 .dialog-head {
@@ -404,7 +416,16 @@ html:not([data-theme="dark"]) .element .mass { color: #565e69; }
 .dialog-title-text h2 { margin: 0; font-size: 18px; line-height: 1.2; }
 .dialog-title-text h2 small { font-size: 12px; font-weight: 500; color: var(--text-mute); margin-left: 8px; }
 .dialog-title-text p { margin: 4px 0 0; font-size: 12px; color: var(--text-soft); }
-.dialog-body { padding: 16px; overflow-y: auto; min-height: 0; }
+/* 弹窗滚动条：细轨 + 半透明圆角滑块，仅悬停时略微加深，避免侧边突兀 */
+.dialog-body {
+  padding: 16px; overflow-y: auto; min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.dialog-body::-webkit-scrollbar { width: 4px; }
+.dialog-body::-webkit-scrollbar-track { background: transparent; }
+.dialog-body::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+.dialog-body::-webkit-scrollbar-thumb:hover { background: var(--text-mute); }
 
 .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 8px; }
 .info-item {
@@ -431,6 +452,13 @@ html:not([data-theme="dark"]) .element .mass { color: #565e69; }
 .iso-table tr:last-child td { border-bottom: 0; }
 .iso-table .tag-radio { color: var(--radio); font-weight: 700; }
 .iso-table .tag-stable { color: var(--text-soft); }
+/* 核素俗称（如氚、钴-60）作为质量数的辅助标注，不额外增加放射性底色 */
+.iso-table .iso-mass { font-weight: 700; }
+.iso-table .iso-name {
+  display: inline-block; margin-left: 6px;
+  font-size: 10px; font-weight: 500; color: var(--text-mute);
+  font-variant-numeric: normal;
+}
 
 /* 化合价：静态玻璃 chip（内缘高光，零逐帧 blur），最常见价态用元素分类色高亮 */
 .ox-section h3 small { font-size: 10px; font-weight: 500; color: var(--text-mute); }
@@ -501,7 +529,10 @@ html:not([data-theme="dark"]) .element .mass { color: #565e69; }
 
 @media (prefers-reduced-transparency: reduce) {
   .topbar, .controlbar { background: var(--bg); }
-  .detail-dialog .glass-bg, .dialog-symbol .glass-bg {
+  .detail-dialog .glass-content {
+    background: var(--surface); box-shadow: var(--shadow);
+  }
+  .dialog-symbol .glass-bg {
     -webkit-backdrop-filter: none; backdrop-filter: none;
     background: var(--surface); box-shadow: var(--shadow);
   }

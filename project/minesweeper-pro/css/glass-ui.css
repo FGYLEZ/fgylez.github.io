@@ -2,7 +2,7 @@
  * 液态玻璃主题（独立视觉系统）
  * 仅在 html[data-skin="glass"] 下生效；默认主题仍由 miuix.css + game.css 绘制。
  * 所有颜色令牌沿用原主题（--m-primary / --m-danger / --m-text 等），
- * 镜片、开关、滑块、分段栏均由 glass/ 下的青音液态玻璃 2.0 组件库提供。
+ * 镜片、开关、滑块、分段栏、容器均由 glass/ 下的青音液态玻璃 3.0 组件库提供。
  * ========================================================================== */
 
 html[data-skin="glass"] {
@@ -11,9 +11,15 @@ html[data-skin="glass"] {
   --g-panel: color-mix(in srgb, var(--m-card) 76%, transparent);
   --g-panel-strong: color-mix(in srgb, var(--m-glass-strong) 92%, transparent);
   --g-inset: color-mix(in srgb, var(--m-card-3) 80%, transparent);
-  --g-stroke: color-mix(in srgb, var(--m-text) 9%, transparent);
-  --g-stroke-strong: color-mix(in srgb, var(--m-primary) 38%, transparent);
-  --g-highlight: color-mix(in srgb, #fff 58%, transparent);
+  /* 水晶材质描边：中性冷白半透明 + 冷调渐变高光，靠折射而非主色着色 */
+  --g-crystal-tone: color-mix(in srgb, #dbe7f5 66%, var(--m-text) 34%);
+  --g-stroke: color-mix(in srgb, var(--g-crystal-tone) 24%, transparent);
+  --g-stroke-strong: color-mix(in srgb, var(--g-crystal-tone) 40%, transparent);
+  --g-crystal-edge: color-mix(in srgb, var(--g-crystal-tone) 36%, transparent);
+  --g-crystal-edge-soft: color-mix(in srgb, var(--g-crystal-tone) 14%, transparent);
+  --g-highlight: color-mix(in srgb, #fff 46%, transparent);
+  --cell-border: color-mix(in srgb, var(--g-crystal-tone) 18%, transparent);
+  --cell-hi: color-mix(in srgb, #fff 34%, transparent);
   --g-shadow: 0 10px 34px color-mix(in srgb, var(--m-text) 12%, transparent);
   --g-primary-surface: color-mix(in srgb, var(--m-primary) 90%, transparent);
   --g-primary-glass: color-mix(in srgb, var(--m-primary) 78%, transparent);
@@ -27,11 +33,49 @@ html[data-skin="glass"][data-theme="dark"] {
   --g-panel: color-mix(in srgb, var(--m-card) 70%, transparent);
   --g-panel-strong: color-mix(in srgb, var(--m-card) 86%, transparent);
   --g-inset: color-mix(in srgb, var(--m-card-3) 74%, transparent);
-  --g-stroke: color-mix(in srgb, #fff 12%, transparent);
-  --g-stroke-strong: color-mix(in srgb, var(--m-primary) 46%, transparent);
-  --g-highlight: color-mix(in srgb, #fff 16%, transparent);
+  --g-crystal-tone: color-mix(in srgb, #dbe7f5 78%, var(--m-text) 22%);
+  --g-stroke: color-mix(in srgb, var(--g-crystal-tone) 22%, transparent);
+  --g-stroke-strong: color-mix(in srgb, var(--g-crystal-tone) 38%, transparent);
+  --g-crystal-edge: color-mix(in srgb, var(--g-crystal-tone) 34%, transparent);
+  --g-crystal-edge-soft: color-mix(in srgb, var(--g-crystal-tone) 12%, transparent);
+  --g-highlight: color-mix(in srgb, #fff 17%, transparent);
+  --cell-border: color-mix(in srgb, var(--g-crystal-tone) 15%, transparent);
+  --cell-hi: color-mix(in srgb, #fff 13%, transparent);
   --g-shadow: 0 12px 40px rgba(0, 0, 0, .38);
   --g-accent-surface: color-mix(in srgb, var(--m-accent) 22%, var(--m-card) 78%);
+}
+
+/* 3.0 默认镜片亮边是白色渐变；这里统一换成冷暖交错的水晶折射描边，不触碰运行时参数 */
+html[data-skin="glass"] .qg-host .qg-lens:not(.qg-rendered):where(:not(.qg-lite))::after {
+  background: linear-gradient(var(--qg-angle),
+    var(--g-crystal-edge) 0%, var(--g-crystal-edge-soft) 18%, transparent 38%,
+    transparent 62%, var(--g-crystal-edge-soft) 82%, var(--g-crystal-edge) 100%);
+  opacity: .82;
+}
+html[data-skin="glass"] .qg-host .qg-lens:not(.qg-rendered):where(:not(.qg-lite)) {
+  box-shadow: inset 0 1px 0 var(--g-highlight),
+    inset 0 -1px 0 var(--g-crystal-edge-soft),
+    0 4px 13px #080f251f;
+}
+html[data-skin="glass"] .qg-thumb:not(.qg-rendered) {
+  outline-color: var(--g-crystal-edge);
+}
+
+/* 3.0 运行时给 qg-lite 镜片写了白色 outline，与项目水晶描边叠加成白边。
+   统一覆盖为水晶描边，并保留 offset 与旧组件几何完全一致，避免双重描边。 */
+html[data-skin="glass"] .qg-lens.qg-lite:not(.qg-rendered) {
+  outline: 1px solid var(--g-crystal-edge);
+  outline-offset: -1px;
+}
+
+/* 旧主题残留的静态边框/阴影在有新镜片时必须彻底透明，避免两层轮廓重叠 */
+@media (forced-colors: none) {
+  html[data-skin="glass"] .qg-host.qg-button > .qg-lens.qg-lite:not(.qg-rendered) {
+    border-color: var(--g-crystal-edge);
+  }
+  html[data-skin="glass"] .qg-host.qg-surface.board > .qg-lens.qg-lite:not(.qg-rendered) {
+    border-color: var(--g-crystal-edge);
+  }
 }
 
 /* 玻璃主题专属背景：保留原主题色，只增加柔和的光斑 */
@@ -42,9 +86,13 @@ html[data-skin="glass"] .app {
     var(--m-bg);
 }
 
+/* 顶栏/底栏完全透出页面背景，消除与内容区的色彩断层；
+   只保留模糊柔化，不做饱和度变化，避免色相偏移。 */
 html[data-skin="glass"] .m-topbar,
 html[data-skin="glass"] .m-bottombar {
   background: transparent;
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
 }
 
 html[data-skin="glass"] .m-sheet,
@@ -149,6 +197,12 @@ html[data-skin="glass"] .m-about {
   background: linear-gradient(140deg, var(--g-primary-soft), transparent 78%), var(--g-panel);
 }
 
+html[data-skin="glass"] .formula-card {
+  background: var(--g-inset);
+  border-color: var(--g-stroke);
+  box-shadow: inset 0 1px 0 var(--g-highlight);
+}
+
 /* 外观设置：保留原来的大背景框和高光，内部再放两个独立子框，标题在子框外 */
 html[data-skin="glass"] .appearance-card {
   background: var(--g-panel);
@@ -204,8 +258,8 @@ html[data-skin="glass"] .qg-host.qg-button > .qg-lens.qg-button {
 
 html[data-skin="glass"] .qg-host.qg-button.m-btn--primary > .qg-lens.qg-button {
   background: linear-gradient(145deg, var(--g-primary-glass), var(--g-primary-surface)) !important;
-  border-color: color-mix(in srgb, var(--m-primary) 40%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 36%, transparent),
+  border-color: var(--g-crystal-edge);
+  box-shadow: inset 0 1px 0 var(--g-highlight),
     0 8px 20px color-mix(in srgb, var(--m-primary) 28%, transparent) !important;
 }
 
@@ -353,51 +407,51 @@ html[data-skin="glass"] .qg-host.qg-tabs > .qg-lens.qg-base {
 
 html[data-skin="glass"] .qg-host.qg-tabs > .qg-lens.qg-pill {
   background: var(--pill-bg, var(--g-primary-glass)) !important;
-  border: 1px solid var(--pill-border, color-mix(in srgb, var(--m-primary) 36%, transparent));
-  box-shadow: var(--pill-shadow, inset 0 1px 0 color-mix(in srgb, #fff 34%, transparent),
+  border: 1px solid var(--pill-border, var(--g-crystal-edge));
+  box-shadow: var(--pill-shadow, inset 0 1px 0 var(--g-highlight),
     0 5px 16px color-mix(in srgb, var(--m-primary) 22%, transparent)) !important;
 }
 
 /* 模式栏镜片颜色通过宿主变量传递：选中态决定默认色，拖拽目标用更高优先级覆盖 */
 #mode-seg {
   --pill-bg: var(--g-primary-glass);
-  --pill-border: color-mix(in srgb, var(--m-primary) 36%, transparent);
-  --pill-shadow: inset 0 1px 0 color-mix(in srgb, #fff 34%, transparent),
+  --pill-border: var(--g-crystal-edge);
+  --pill-shadow: inset 0 1px 0 var(--g-highlight),
     0 5px 16px color-mix(in srgb, var(--m-primary) 22%, transparent);
 }
 
 #mode-seg:has([data-mode="flag"].is-on) {
   --pill-bg: color-mix(in srgb, var(--m-danger) 86%, transparent);
   --pill-border: color-mix(in srgb, var(--m-danger) 40%, transparent);
-  --pill-shadow: inset 0 1px 0 color-mix(in srgb, #fff 34%, transparent),
+  --pill-shadow: inset 0 1px 0 var(--g-highlight),
     0 5px 16px color-mix(in srgb, var(--m-danger) 24%, transparent);
 }
 
 #mode-seg:has([data-mode="question"].is-on) {
   --pill-bg: color-mix(in srgb, var(--m-accent) 86%, transparent);
   --pill-border: color-mix(in srgb, var(--m-accent) 40%, transparent);
-  --pill-shadow: inset 0 1px 0 color-mix(in srgb, #fff 34%, transparent),
+  --pill-shadow: inset 0 1px 0 var(--g-highlight),
     0 5px 16px color-mix(in srgb, var(--m-accent) 24%, transparent);
 }
 
 html[data-skin="glass"] #mode-seg[data-drag-target="flag"] {
   --pill-bg: color-mix(in srgb, var(--m-danger) 86%, transparent);
   --pill-border: color-mix(in srgb, var(--m-danger) 40%, transparent);
-  --pill-shadow: inset 0 1px 0 color-mix(in srgb, #fff 34%, transparent),
+  --pill-shadow: inset 0 1px 0 var(--g-highlight),
     0 5px 16px color-mix(in srgb, var(--m-danger) 24%, transparent);
 }
 
 html[data-skin="glass"] #mode-seg[data-drag-target="question"] {
   --pill-bg: color-mix(in srgb, var(--m-accent) 86%, transparent);
   --pill-border: color-mix(in srgb, var(--m-accent) 40%, transparent);
-  --pill-shadow: inset 0 1px 0 color-mix(in srgb, #fff 34%, transparent),
+  --pill-shadow: inset 0 1px 0 var(--g-highlight),
     0 5px 16px color-mix(in srgb, var(--m-accent) 24%, transparent);
 }
 
 html[data-skin="glass"] #mode-seg[data-drag-target="dig"] {
   --pill-bg: var(--g-primary-glass);
-  --pill-border: color-mix(in srgb, var(--m-primary) 36%, transparent);
-  --pill-shadow: inset 0 1px 0 color-mix(in srgb, #fff 34%, transparent),
+  --pill-border: var(--g-crystal-edge);
+  --pill-shadow: inset 0 1px 0 var(--g-highlight),
     0 5px 16px color-mix(in srgb, var(--m-primary) 22%, transparent);
 }
 
@@ -413,7 +467,8 @@ html[data-skin="glass"] .m-tabs.qg-tabs {
   box-shadow: inset 0 1px 0 var(--g-highlight) !important;
   overflow-x: auto !important;
   overflow-y: hidden !important;
-  touch-action: auto !important;
+  /* 横向手势由组件接管（选中按钮拖动/其他位置手动滚动），纵向仍交给页面原生滚动 */
+  touch-action: pan-y !important;
   scrollbar-width: none;
 }
 html[data-skin="glass"] .m-tabs.qg-tabs::-webkit-scrollbar { display: none; }
@@ -497,7 +552,7 @@ html[data-skin="glass"] .mode-btn.is-on svg {
 
 html[data-skin="glass"] #difficulty-list .m-item.is-selected {
   background: var(--m-primary-soft);
-  box-shadow: inset 0 0 0 1.5px var(--m-primary) !important;
+  box-shadow: inset 0 0 0 1.5px var(--g-crystal-edge) !important;
   border-radius: var(--m-r-lg);
 }
 
@@ -567,8 +622,37 @@ html[data-skin="glass"] .board {
   padding: clamp(8px, calc(var(--cell) * .16), 14px);
 }
 
+/* 工作台 game.flight 映射到棋盘 surface：宿主不再画静止底色，
+   玻璃由 3.0 容器镜片承载，格子、点击、键盘与无障碍结构完全保留。 */
+html[data-skin="glass"] .qg-host.qg-surface.board {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-skin="glass"] .qg-host.qg-surface.board > .qg-lens.qg-panel {
+  background: var(--g-panel-strong);
+  border: 1px solid var(--g-stroke);
+  box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow);
+  -webkit-backdrop-filter: blur(10px) saturate(135%);
+  backdrop-filter: blur(10px) saturate(135%);
+}
+
+/* 棋盘外缘不要用高亮水晶色：改成低调的深色玻璃描边，避免突兀白边。 */
+html[data-skin="glass"] .qg-host.qg-surface.board > .qg-lens.qg-panel,
+html[data-skin="glass"] .qg-host.qg-surface.board > .qg-lens.qg-panel.qg-lite:not(.qg-rendered) {
+  border-color: color-mix(in srgb, var(--m-text-3) 40%, transparent);
+  outline-color: color-mix(in srgb, var(--m-text-3) 34%, transparent);
+}
+
 /* 大棋盘关闭背景采样与合成层，避免占用过多内存 */
 html[data-skin="glass"] .board.is-large {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-skin="glass"] .board.is-large > .qg-lens.qg-panel {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -599,6 +683,10 @@ html[data-skin="glass"] .m-spinner {
 /* 地狱模式：保留原配色，只换成玻璃描边 */
 html[data-skin="glass"] .app.is-hell .hud__capsule,
 html[data-skin="glass"] .app.is-hell .board {
+  border-color: color-mix(in srgb, #8b5cf6 44%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, #8b5cf6 36%, transparent), var(--g-shadow);
+}
+html[data-skin="glass"] .app.is-hell .qg-host.qg-surface.board > .qg-lens.qg-panel {
   border-color: color-mix(in srgb, #8b5cf6 44%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, #8b5cf6 36%, transparent), var(--g-shadow);
 }
@@ -656,7 +744,7 @@ html[data-skin="glass"] .m-chip {
 
 html[data-skin="glass"] .qg-host:focus-visible,
 html[data-skin="glass"] .qg-host:has(> input:focus-visible) {
-  outline: 2px solid var(--m-primary);
+  outline: 2px solid var(--g-crystal-edge);
   outline-offset: 3px;
 }
 

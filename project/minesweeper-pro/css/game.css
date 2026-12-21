@@ -52,6 +52,15 @@
 
 /* 首页玩法说明：和首次进入的引导同源，补齐复雷模式 */
 .play-guide { padding: 6px 14px; }
+.play-guide__more {
+  display: flex;
+  width: fit-content;
+  min-width: 152px;
+  margin: 10px auto 4px;
+  border: 1px solid var(--m-line-strong);
+  border-radius: var(--m-r-pill);
+  background: var(--m-card-3);
+}
 .play-guide__row {
   display: flex;
   align-items: flex-start;
@@ -992,5 +1001,64 @@
   font-size: 11.5px;
   color: var(--m-text-3);
 }
+
+/* ---------------- 扫雷公式弹窗 ---------------- */
+.formula-dialog {
+  padding: clamp(8px, 2vw, 24px);
+}
+.formula-dialog .formula-box {
+  width: min(820px, calc(100vw - 20px));
+  max-width: none;
+  height: min(90vh, 880px);
+  height: min(90dvh, 880px);
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(14px, 2.4vw, 22px);
+  text-align: left;
+}
+.formula-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.formula-head h3 { margin: 0; }
+.formula-body { margin-top: 14px; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-right: 4px; }
+.formula-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-content: start; }
+@media (max-width: 560px) {
+  .formula-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 900px) {
+  .formula-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.formula-card {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--m-card-2);
+  border: 1px solid var(--m-line);
+}
+.formula-card--wide { grid-column: 1 / -1; }
+.formula-card h4 { margin: 0 0 8px; font-size: 13.5px; color: var(--m-primary); }
+.formula-card p { margin: 8px 0 0; font-size: 12px; color: var(--m-text-2); text-align: center; }
+.formula-rules { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; }
+.formula-rules li { display: flex; align-items: baseline; gap: 10px; font-size: 12.5px; }
+.formula-rules b { min-width: 92px; color: var(--m-text); }
+.formula-rules span { color: var(--m-text-2); }
+.f-wall { height: 3px; margin: 0 auto 5px; width: 84%; border-radius: 99px; background: var(--m-line-strong); }
+.f-demo {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), 30px);
+  gap: 4px;
+  justify-content: center;
+}
+.f-demo span {
+  width: 30px; height: 30px;
+  display: grid; place-items: center;
+  border-radius: 8px;
+  background: var(--m-card-3);
+  font-size: 13px; font-weight: 700;
+}
+.f-demo .f-num { color: var(--m-primary); }
+.f-demo .f-mine { color: var(--m-danger); background: color-mix(in srgb, var(--m-danger) 14%, var(--m-card-3)); }
+.f-demo .f-safe { color: #28a745; background: color-mix(in srgb, #28a745 12%, var(--m-card-3)); }
+.f-demo .f-flag { color: var(--m-danger); }
+.f-demo .f-unknown { color: var(--m-text-3); }
+.formula-dialog .m-dialog__actions { margin-top: 16px; justify-content: flex-end; }
 
 /* 液态玻璃主题由 glass/glass.css + css/glass-ui.css 独立绘制，默认主题不受影响。 */

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>元素周期表 II 😘</title>
+  <title>元素周期表 · Element Dex</title>
   <script>
     try {
       var savedTheme = localStorage.getItem('pt-theme');
@@ -30,7 +30,7 @@
       </div>
 
       <div class="topbar-actions">
-        <label class="search-wrap">
+        <label id="searchWrap" class="search-wrap">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.6 15.6 20.5 20.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
           <input id="searchInput" type="search" placeholder="搜索名称 / 符号 / 序数" aria-label="搜索元素" autocomplete="off">
           <kbd class="search-kbd">/</kbd>
@@ -72,7 +72,6 @@
   <div class="dialog-veil" id="dialogVeil" aria-hidden="true"></div>
 
   <dialog id="detailDialog" class="detail-dialog" aria-labelledby="dialogTitle">
-    <div class="glass-bg" aria-hidden="true"></div>
     <div class="glass-content dialog-inner">
       <header class="dialog-head">
         <div class="dialog-title-wrap">
@@ -94,6 +93,7 @@
   <script src="data/oxidation.js"></script>
   <script src="glass/core.js"></script>
   <script src="glass/optics.js"></script>
+  <script src="glass/surface.js"></script>
   <script src="glass/button.js"></script>
   <script src="glass/tabs.js"></script>
   <script src="glass/track.js"></script>

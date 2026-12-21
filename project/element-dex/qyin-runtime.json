@@ -1,0 +1,33 @@
+{
+  "core": "Qyin Liquid Glass 3.0.0",
+  "platform": "web (static HTML, file:// friendly)",
+  "runtime": ["glass/glass.css", "glass/core.js", "glass/optics.js", "glass/surface.js",
+    "glass/button.js", "glass/tabs.js", "glass/track.js", "glass/switch.js"],
+  "availableUnused": ["glass/slider.js", "glass/recipe.js"],
+  "license": "glass/LICENSE-MIT",
+  "mounts": {
+    "#filterTabs": { "type": "tabs", "options": { "keyboard": true, "onSelect": "applyFilter" } },
+    "#themeToggle": { "type": "switch", "options": {} },
+    "#resetBtn": { "type": "button", "options": { "material": 0 } },
+    "#closeDialog": { "type": "button", "options": { "material": 0 } },
+    "#searchWrap": { "type": "surface", "options": { "material": 0, "backdrop": null, "interactive": false, "contentMotion": "fixed" } },
+    "#detailDialog .glass-content": { "type": "surface", "options": { "material": 0, "backdrop": null } }
+  },
+  "projectDefaults": {
+    "tabMode": "smooth",
+    "reflection": "soft",
+    "appearance": "persistent",
+    "thickness": 0.7,
+    "refraction": 0,
+    "quality": "standard",
+    "light": { "opacity": 0.68, "frost": 1.12 },
+    "dark": { "opacity": 1, "frost": 1 }
+  },
+  "hostBehavior": {
+    "theme": "document.documentElement.dataset.theme, persisted in localStorage pt-theme",
+    "events": ["element click -> openDetail", "tab onSelect -> applyFilter", "search input -> scheduleFilter", "themeToggle change -> applyTheme", "Esc/backdrop/close -> closeDetail with 200ms exit"],
+    "keyboard": ["ArrowLeft/Right/Home/End on tabs", "/ focuses search"],
+    "backdrop": "app.js paintBackdrop (neutral gradient); dialog veil carries the page blur"
+  },
+  "notes": "Schema 3 mapped by component type: tabMode:smooth -> tabs; button material:0 -> reset/close; surface material:0 -> search field and detail dialog shell. Search surface uses interactive:false + contentMotion:fixed because it hosts an input; backdrop:null avoids per-frame sampling on both surfaces. slider (music.seek) skipped because the page has no slider. Do not copy demo scenes or background."
+}

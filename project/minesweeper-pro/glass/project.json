@@ -1,9 +1,9 @@
 {
-  "runtime": "Qyin Liquid Glass 2.0.0",
+  "runtime": "Qyin Liquid Glass 3.0.0",
   "platform": "web",
   "files": [
-    "glass/glass.css", "glass/core.js", "glass/button.js", "glass/tabs.js",
-    "glass/track.js", "glass/switch.js", "glass/slider.js", "glass/LICENSE-MIT.txt"
+    "glass/glass.css", "glass/core.js", "glass/surface.js", "glass/button.js", "glass/tabs.js",
+    "glass/track.js", "glass/switch.js", "glass/slider.js", "glass/optics.js", "glass/LICENSE-MIT.txt"
   ],
   "theme": {
     "setting": "skin",
@@ -16,6 +16,7 @@
     "reflection": "soft",
     "appearance": "persistent",
     "quality": "light",
+    "tabMode": "smooth",
     "frost": 0.8,
     "thickness": 0.7,
     "reduceMotion": "follows prefers-reduced-motion; no override written",
@@ -37,7 +38,34 @@
       "tabs": ["#difficulty-list"]
     },
     "switch": "[data-setting], #dev-edit-toggle",
-    "slider": ".m-range"
+    "slider": ".m-range",
+    "surface": ["#board"]
+  },
+  "recipe": {
+    "schema": 3,
+    "defaults": { "tabMode": "smooth" },
+    "scenes": {
+      "music": {
+        "defaults": {},
+        "groups": {},
+        "items": {
+          "play": { "type": "button", "style": { "material": 0 } },
+          "seek": { "type": "slider", "style": { "material": 0, "reflection": "soft", "elasticity": 1, "stretch": 1, "follow": 1, "damping": 1, "release": 1 } }
+        }
+      },
+      "game": {
+        "defaults": {},
+        "groups": {},
+        "items": {
+          "flight": { "type": "surface", "style": { "material": 0 } }
+        }
+      }
+    },
+    "targets": {
+      "music.play": { "type": "button", "selector": "#btn-start" },
+      "music.seek": { "type": "slider", "selector": ".m-range" },
+      "game.flight": { "type": "surface", "selector": "#board" }
+    }
   },
   "sourceOfTruth": {
     "settings": "js/storage.js DEFAULT_SETTINGS",

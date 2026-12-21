@@ -1,14 +1,30 @@
-/* 元素周期表交互逻辑 · 青音液态玻璃 2.0 控件接入 */
+/* 元素周期表交互逻辑 · 青音液态玻璃 3.0 控件接入 */
 (function () {
   'use strict';
 
   var DATA = window.ELEMENT_DATA;
   var els = (DATA && DATA.elements) || [];
   var byNumber = {};
-  // 预计算小写搜索索引：搜索时不再为每个元素逐字段构造数组并重复 toLowerCase()
+  // 预计算分字段索引：不再把所有字段拼成一个长串做子串匹配，
+  // 否则「26」会撞进相对原子质量，「Fe」会撞进 Fermium 的英文名
   els.forEach(function (e) {
     byNumber[e.n] = e;
-    e._q = [e.zh, e.s, e.name, e.n, e.cat, e.period, e.group].join(' ').toLowerCase();
+    // 核素俗称也纳入索引：既匹配「钴-60」，也匹配无连字符的「钴60」
+    var isoNames = (e.iso || []).map(function (i) {
+      var label = i.label || '';
+      return label + (label.indexOf('-') >= 0 ? ' ' + label.replace(/-/g, '') : '');
+    }).join(' ');
+    e._search = {
+      zh: e.zh.toLowerCase(),
+      s: e.s.toLowerCase(),
+      name: e.name.toLowerCase(),
+      cat: e.cat.toLowerCase(),
+      iso: isoNames.toLowerCase(),
+      n: String(e.n),
+      period: String(e.period),
+      group: String(e.group || ''),
+      mass: String(e.mass)
+    };
   });
 
   var CAT_COLORS = {
@@ -202,7 +218,22 @@
 
   function matchesQuery(el, qLower) {
     if (!qLower) return true;
-    return el._q.indexOf(qLower) >= 0;
+    var s = el._search;
+    // 纯整数：只按原子序数 / 周期 / 族精确匹配，不进相对原子质量里找子串
+    if (/^\d+$/.test(qLower)) {
+      return s.n === qLower || s.period === qLower || s.group === qLower;
+    }
+    // 带小数点：按相对原子质量匹配（允许前缀，如 55.84 命中 55.845）
+    if (/^\d+\.\d+$/.test(qLower)) {
+      return s.mass.indexOf(qLower) === 0;
+    }
+    // 1~2 位字母：只认元素符号，避免 Fe 命中 Fermium、H 命中 Helium 之类误高亮
+    if (/^[a-z]{1,2}$/.test(qLower)) {
+      return s.s === qLower;
+    }
+    // 其余（中文名、完整英文名、族系、核素俗称）才做子串匹配
+    return s.zh.indexOf(qLower) >= 0 || s.name.indexOf(qLower) >= 0 ||
+      s.cat.indexOf(qLower) >= 0 || s.iso.indexOf(qLower) >= 0;
   }
 
   function applyFilter() {
@@ -307,14 +338,21 @@
       '</div>';
 
     var isoRows = el.iso.map(function (iso) {
+      // label 仅用于搜索索引，表格只显示质量数，避免与青音玻璃层叠出小字
       return '<tr><td>' + (iso.m == null ? '—' : iso.m) + '</td>' +
-        '<td>' + esc(iso.hl) + '</td>' +
+        '<td>' + esc(iso.hl === '稳定' ? '无' : iso.hl) + '</td>' +
         '<td class="' + (iso.r ? 'tag-radio' : 'tag-stable') + '">' +
         (iso.r ? '放射性' : '稳定') + '</td></tr>';
     }).join('');
 
+    // 元素简介紧跟主要信息，之后才是化合价、化学性质与同位素
+    var intro = '<section class="dialog-section intro-section"><h3>元素简介</h3>' +
+      '<p class="prose">' + esc(el.zh) + '（' + esc(el.s) + '）属于' + esc(el.cat) + '。' +
+      (el.radio ? '其同位素均具放射性。' : '') + '</p></section>';
+
     dialogBody.innerHTML =
       info +
+      intro +
       oxidationCard(el) +
       '<section class="dialog-section"><h3>化学性质</h3>' +
       '<p class="prose">' + esc(el.chem) + '</p>' +
@@ -323,10 +361,7 @@
       '。发现者：' + esc(el.disc || '古代已知') + '。</p></section>' +
       '<section class="dialog-section"><h3>同位素与半衰期</h3>' +
       '<table class="iso-table"><thead><tr><th>质量数</th><th>半衰期</th><th>类型</th></tr></thead>' +
-      '<tbody>' + isoRows + '</tbody></table></section>' +
-      '<section class="dialog-section"><h3>元素简介</h3>' +
-      '<p class="prose">' + esc(el.zh) + '（' + esc(el.s) + '）属于' + esc(el.cat) + '。' +
-      (el.radio ? '其同位素均具放射性。' : '') + '</p></section>';
+      '<tbody>' + isoRows + '</tbody></table></section>';
 
     dialog.classList.remove('closing');
     if (!dialog.open) dialog.showModal();
@@ -394,6 +429,8 @@
     var theme = document.documentElement.dataset.theme;
 
     glass.configure({
+      // schema 3 全局默认：连续切换栏平滑放大
+      tabMode: 'smooth',
       reflection: 'soft',
       appearance: 'persistent',
       thickness: 0.7,
@@ -402,7 +439,9 @@
       // 性能：standard 档把采样率 d 2→1.25、纹理 rate 1.4→1.0，合成像素大幅下降；
       // 背景为纯色渐变，折射视觉增益≈0，关闭以省去 shader 的位移与环境采样分支。
       refraction: 0,
-      quality: window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches ? 'light' : 'standard',
+      // 固定 standard：light 档会把镜片退化成极淡轮廓，在系统开启「减少透明度」时
+      // 筛选栏与按钮的玻璃近乎消失；开销已由 refraction:0 与 backdrop:null 控制
+      quality: 'standard',
       // 浅色主题下降低镀膜厚度（coat），让镜片透出更多浅色背景，避免控件显深
       light: { opacity: 0.68, frost: 1.12 },
       dark: { opacity: 1, frost: 1 },
@@ -422,8 +461,21 @@
       }
     });
     glass.switch('#themeToggle');
-    glass.button('#resetBtn');
-    glass.button('#closeDialog');
+    // schema 3 组件映射：button → 重置/关闭按钮（material:0 水晶材质）
+    glass.button('#resetBtn', { material: 0 });
+    glass.button('#closeDialog', { material: 0 });
+    // schema 3 组件映射：surface → 搜索框（material:0），液态玻璃镜片由青音挂载；
+    // 框内含 input，关闭 interactive 手势与内容位移，避免指针拖动影响输入与选区
+    glass.surface('#searchWrap', {
+      material: 0, backdrop: null, interactive: false, contentMotion: 'fixed'
+    });
+    // schema 3 组件映射：surface → 详情弹窗内部壳（material:0），挂在内容节点，
+    // 不改 dialog 的定位与焦点；青音自带玻璃层，原有的 .glass-bg 会移除以防双重玻璃
+    var dialogShell = document.querySelector('#detailDialog .glass-content');
+    // 性能：弹窗已有独立磨砂 veil，surface 不再逐帧采样纯色背景，走轻量 CSS 玻璃
+    if (dialogShell) glass.surface(dialogShell, { material: 0, backdrop: null });
+    // 供 CSS 判断静态玻璃兜底是否该退场：镜片真正渲染后即隐去兜底层
+    if (document.documentElement.classList) document.documentElement.classList.add('glass-ready');
     return glass;
   }
 
