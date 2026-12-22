@@ -53,10 +53,11 @@
     return nb;
   }
 
-  /** 计算每个安全格周围 8 格的雷数（雷格本身记 0） */
+  /** 计算每个安全格周围 8 格的有符号雷数（雷格本身记 0；反雷为 -1） */
   function computeAdj(mine, nb, out) {
     const N = mine.length;
-    const adj = out || new Uint8Array(N);
+    // 复雷上限 3×8=24，正反雷下限 -8，Int8 足够且避免负数被 Uint8 回绕。
+    const adj = out || new Int8Array(N);
     adj.fill(0);
     for (let i = 0; i < N; i++) {
       if (mine[i]) continue;
@@ -2852,16 +2853,89 @@
    * 布雷生成器
    * ============================================================ */
 
-  /** 首击安全区：默认 3×3；安全格不够 9 个时退化为「仅首击格」 */
-  function buildZone(rows, cols, start, mines, nb) {
+  /** 首击安全区：3×3 核心 + 随机外沿凸起；安全格不够 9 个时退化为「仅首击格」 */
+  function buildZone(rows, cols, start, mines, nb, rng) {
     const N = rows * cols;
     const zone = new Set();
     zone.add(start);
-    if (N - mines >= 9) {
-      const list = nb[start];
-      for (let k = 0; k < list.length; k++) zone.add(list[k]);
+    const slack = N - mines - 9;
+    if (slack < 0) return zone;
+    const list = nb[start];
+    for (let k = 0; k < list.length; k++) zone.add(list[k]);
+    if (slack === 0) return zone;
+    const rnd = rng || Math.random;
+    // 在 3×3 核心外沿（Chebyshev 距离 2）随机凸起 1~3 格，
+    // 既保证首击 8 邻域无雷、首击必为 0，又打破正方形安全轮廓
+    const sr = (start / cols) | 0, sc = start % cols;
+    const rim = [];
+    for (let dr = -2; dr <= 2; dr++) {
+      const r = sr + dr;
+      if (r < 0 || r >= rows) continue;
+      for (let dc = -2; dc <= 2; dc++) {
+        if (Math.max(Math.abs(dr), Math.abs(dc)) !== 2) continue;
+        const c = sc + dc;
+        if (c < 0 || c >= cols) continue;
+        rim.push(r * cols + c);
+      }
+    }
+    const extra = Math.min(rim.length, slack, 1 + Math.floor(rnd() * 3));
+    for (let k = 0; k < extra; k++) {
+      const j = k + Math.floor(rnd() * (rim.length - k));
+      const t = rim[k]; rim[k] = rim[j]; rim[j] = t;
+      zone.add(rim[k]);
     }
     return zone;
+  }
+
+  /**
+   * 首击展开区域的矩形度惩罚：纯矩形 / 四边平直 / 高填充率会被扣分。
+   * open[val] 为首击可达集合（0 格连锁 + 边界数字格），由 floodReach 或 signedFlood 填充。
+   */
+  function floodRectPenalty(rows, cols, open, val) {
+    let minR = rows, maxR = -1, minC = cols, maxC = -1, cnt = 0;
+    for (let r = 0; r < rows; r++) {
+      const base = r * cols;
+      for (let c = 0; c < cols; c++) {
+        if (open[base + c] !== val) continue;
+        cnt++;
+        if (r < minR) minR = r;
+        if (r > maxR) maxR = r;
+        if (c < minC) minC = c;
+        if (c > maxC) maxC = c;
+      }
+    }
+    if (cnt <= 4) return 0;
+    const h = maxR - minR + 1, w = maxC - minC + 1;
+    const area = h * w;
+    const fill = cnt / area;
+    let pen = 0;
+    if (fill >= 0.92) pen += 6;
+    else if (fill >= 0.78) pen += (fill - 0.78) * 28;
+    // 统计「非棋盘边缘」的平直边：贴棋盘边的直线是自然边界，不应惩罚
+    let edges = 0;
+    if (minR > 0) {
+      let full = true;
+      for (let c = minC; c <= maxC; c++) if (open[minR * cols + c] !== val) { full = false; break; }
+      if (full) edges++;
+    }
+    if (maxR < rows - 1) {
+      let full = true;
+      for (let c = minC; c <= maxC; c++) if (open[maxR * cols + c] !== val) { full = false; break; }
+      if (full) edges++;
+    }
+    if (minC > 0) {
+      let full = true;
+      for (let r = minR; r <= maxR; r++) if (open[r * cols + minC] !== val) { full = false; break; }
+      if (full) edges++;
+    }
+    if (maxC < cols - 1) {
+      let full = true;
+      for (let r = minR; r <= maxR; r++) if (open[r * cols + maxC] !== val) { full = false; break; }
+      if (full) edges++;
+    }
+    pen += edges * 1.8;
+    if (cnt === area) pen += 6; // 完全实心矩形，额外重罚
+    return pen;
   }
 
   /** 均匀随机布雷（排除 zone 中的格子）：对候选池做前 mines 位部分洗牌 */
@@ -2877,6 +2951,869 @@
       mine[pool[k]] = 1;
     }
     return mine;
+  }
+
+  /* ==================== 正反雷专用推理、均匀后验采样与胜率估算 ==================== */
+  /* 值域位掩码：bit0=-1(反雷), bit1=0(空), bit2=+1(正雷) */
+  const SN_NEG = 1, SN_ZERO = 2, SN_POS = 4, SN_ALL = 7;
+  const SN_DOM_BIT = [SN_NEG, SN_ZERO, SN_POS];
+
+  function snPop3(d) { return ((d & 1) ? 1 : 0) + ((d & 2) ? 1 : 0) + ((d & 4) ? 1 : 0); }
+  function snMin3(d) { return (d & 1) ? -1 : ((d & 2) ? 0 : 1); }
+  function snMax3(d) { return (d & 4) ? 1 : ((d & 2) ? 0 : -1); }
+
+  /** 构造可见约束：state 0未知 / 1已翻开 / 2已插正雷旗 / 3已封印反雷 */
+  function signedBuildCons(N, st, adj, nb, P, Q) {
+    const varIdx = new Int32Array(N).fill(-1);
+    const varCells = [];
+    const conVars = [];
+    const conStart = [0];
+    const conNeed = [];
+    let U = 0;
+    for (let i = 0; i < N; i++) if (st[i] === 0) U++;
+    if (P < 0 || Q < 0 || P + Q > U) return null;
+    for (let i = 0; i < N; i++) {
+      if (st[i] !== 1) continue;
+      let need = adj[i];
+      const base = conVars.length;
+      const list = nb[i];
+      for (let k = 0; k < list.length; k++) {
+        const n = list[k];
+        if (st[n] === 2) need--;
+        else if (st[n] === 3) need++;
+        else if (st[n] === 0) {
+          let vi = varIdx[n];
+          if (vi === -1) { vi = varCells.length; varIdx[n] = vi; varCells.push(n); }
+          conVars.push(n);
+        }
+      }
+      const len = conVars.length - base;
+      if (len === 0) { if (need !== 0) return null; continue; }
+      if (need < -len || need > len) return null;
+      conNeed.push(need);
+      conStart.push(conVars.length);
+    }
+    return {
+      U: U, nV: varCells.length, nC: conNeed.length,
+      varIdx: varIdx,
+      varCells: Int32Array.from(varCells),
+      conVars: Int32Array.from(conVars),
+      conStart: Int32Array.from(conStart),
+      conNeed: Int32Array.from(conNeed)
+    };
+  }
+
+  /** 三值域弧一致 + 全局正/反雷计数传播 + 子集差；false 表示可见信息矛盾 */
+  function signedPropagate(dom, P, Q, C, N, assigned) {
+    const conVars = C.conVars, conStart = C.conStart, conNeed = C.conNeed, nC = C.nC;
+    const head = new Int32Array(N).fill(-1);
+    const next = new Int32Array(conVars.length);
+    const owner = new Int32Array(conVars.length);
+    const mark = new Int32Array(N);
+    let stamp = 0, ep = 0;
+    for (let ci = 0; ci < nC; ci++) {
+      for (let q = conStart[ci]; q < conStart[ci + 1]; q++) {
+        const v = conVars[q];
+        owner[ep] = ci; next[ep] = head[v]; head[v] = ep++;
+      }
+    }
+    let changed = true, rounds = 0;
+    while (changed) {
+      changed = false;
+      if (++rounds > 40) return true;
+      let aliveAll = 0;
+      for (let i = 0; i < N; i++) if (dom[i] && !(assigned && assigned[i])) aliveAll++;
+      for (let ci = 0; ci < nC; ci++) {
+        const s0 = conStart[ci], e0 = conStart[ci + 1], len = e0 - s0;
+        let totalMin = 0, totalMax = 0;
+        for (let q = s0; q < e0; q++) {
+          const d = dom[conVars[q]];
+          if (!d) return false;
+          totalMin += snMin3(d); totalMax += snMax3(d);
+        }
+        const need = conNeed[ci];
+        if (need < totalMin || need > totalMax) return false;
+        for (let q = s0; q < e0; q++) {
+          const v = conVars[q], d = dom[v];
+          if (snPop3(d) === 1 || (assigned && assigned[v])) continue;
+          const oMin = totalMin - snMin3(d), oMax = totalMax - snMax3(d);
+          let nd = 0;
+          for (let vi = 0; vi < 3; vi++) {
+            const bit = SN_DOM_BIT[vi];
+            if (!(d & bit)) continue;
+            const val = vi - 1;
+            if (need >= oMin + val && need <= oMax + val) nd |= bit;
+          }
+          if (!nd) return false;
+          if (nd !== d) { dom[v] = nd; changed = true; }
+        }
+        let lenUn = 0, needUn = need;
+        for (let q = s0; q < e0; q++) {
+          const v = conVars[q];
+          if (assigned && assigned[v]) {
+            const d = dom[v];
+            needUn -= (d === SN_POS) ? 1 : ((d === SN_NEG) ? -1 : 0);
+          } else lenUn++;
+        }
+        const outer = aliveAll - lenUn;
+        const pMin = Math.max(0, needUn, P - outer, needUn + Q - outer,
+          Math.ceil((P + Q + needUn - outer) / 2));
+        const pMax = Math.min(lenUn, P, Q + needUn, (lenUn + needUn) >> 1);
+        const qMin = pMin - needUn, qMax = pMax - needUn;
+        if (pMin > pMax || qMin < 0 || qMax > Q) return false;
+        if (pMax === 0 || qMin === lenUn) {
+          for (let q = s0; q < e0; q++) {
+            const v = conVars[q], d = dom[v], nd = d & (SN_NEG | SN_ZERO);
+            if (assigned && assigned[v]) continue;
+            if (nd !== d) { dom[v] = nd; changed = true; }
+          }
+        }
+        if (qMax === 0 || pMin === lenUn) {
+          for (let q = s0; q < e0; q++) {
+            const v = conVars[q], d = dom[v], nd = d & (SN_ZERO | SN_POS);
+            if (assigned && assigned[v]) continue;
+            if (nd !== d) { dom[v] = nd; changed = true; }
+          }
+        }
+        if (pMax === 0 && qMax === 0) {
+          for (let q = s0; q < e0; q++) {
+            const v = conVars[q];
+            if (assigned && assigned[v]) continue;
+            if (dom[v] !== SN_ZERO) { dom[v] = SN_ZERO; changed = true; }
+          }
+        }
+      }
+      let canPos = 0, canNeg = 0, mustPos = 0, mustNeg = 0, alive = 0;
+      for (let i = 0; i < N; i++) {
+        const d = dom[i];
+        if (!d || (assigned && assigned[i])) continue;
+        alive++;
+        if (d & SN_POS) canPos++;
+        if (d & SN_NEG) canNeg++;
+        if (d === SN_POS) mustPos++;
+        if (d === SN_NEG) mustNeg++;
+      }
+      if (P + Q > alive) return false;
+      if (mustPos > P || mustNeg > Q || canPos < P || canNeg < Q) return false;
+      if (changed) continue;
+      if (P === 0 || Q === 0 || P + Q === alive || canPos === P || canNeg === Q || P === alive || Q === alive) {
+        for (let i = 0; i < N; i++) {
+          const d = dom[i];
+          if (!d || (assigned && assigned[i])) continue;
+          let nd = d;
+          if (P === 0) nd &= ~SN_POS;
+          else if (canPos === P && (d & SN_POS)) nd = SN_POS;
+          if (Q === 0) nd &= ~SN_NEG;
+          else if (canNeg === Q && (d & SN_NEG)) nd = SN_NEG;
+          if (P + Q === alive) nd &= ~SN_ZERO;
+          if (P === alive) nd = SN_POS;
+          if (Q === alive) nd = SN_NEG;
+          if (nd !== d) {
+            if (!nd) return false;
+            dom[i] = nd; changed = true;
+          }
+        }
+      }
+      if (changed) continue;
+      for (let ci = 0; ci < nC; ci++) {
+        const sA = conStart[ci], eA = conStart[ci + 1], lenA = eA - sA;
+        stamp++;
+        for (let q = sA; q < eA; q++) mark[conVars[q]] = stamp;
+        for (let qa = sA; qa < eA; qa++) {
+          const v = conVars[qa];
+          for (let link = head[v]; link !== -1; link = next[link]) {
+            const ci2 = owner[link];
+            if (ci2 === ci) continue;
+            const sB = conStart[ci2], eB = conStart[ci2 + 1], lenB = eB - sB;
+            if (lenB <= lenA) continue;
+            let inCnt = 0;
+            for (let q = sB; q < eB; q++) if (mark[conVars[q]] === stamp) inCnt++;
+            if (inCnt !== lenA) continue;
+            const diff = conNeed[ci2] - conNeed[ci], k = lenB - lenA;
+            if (diff < -k || diff > k) return false;
+            if (diff === k || diff === -k) {
+              const bit = diff === k ? SN_POS : SN_NEG;
+              for (let q = sB; q < eB; q++) {
+                const x = conVars[q];
+                if (mark[x] === stamp) continue;
+                if (assigned && assigned[x]) continue;
+                const d = dom[x], nd = d & bit;
+                if (!nd) return false;
+                if (nd !== d) { dom[x] = nd; changed = true; }
+              }
+            } else if (k === 1 && diff === 0) {
+              for (let q = sB; q < eB; q++) {
+                const x = conVars[q];
+                if (mark[x] === stamp) continue;
+                if (!(assigned && assigned[x]) && dom[x] !== SN_ZERO) { dom[x] = SN_ZERO; changed = true; }
+              }
+            }
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  /** 随机 DFS 采样一个与可见信息一致的完整雷区（用于初始化 MCMC 链） */
+  function sampleSignedLayout(N, st, adj, nb, P, Q, rng, nodeCap, C0) {
+    const C = C0 || signedBuildCons(N, st, adj, nb, P, Q);
+    if (!C) return null;
+    if (C.U === 0) return new Int8Array(N);
+    const conVars = C.conVars, conStart = C.conStart, nC = C.nC;
+    const deg = new Int32Array(N);
+    for (let ci = 0; ci < nC; ci++) {
+      for (let q = conStart[ci]; q < conStart[ci + 1]; q++) deg[conVars[q]]++;
+    }
+    const inCon = new Uint8Array(N);
+    for (let v = 0; v < C.nV; v++) inCon[C.varCells[v]] = 1;
+    const outer = [];
+    for (let i = 0; i < N; i++) if (st[i] === 0 && !inCon[i]) outer.push(i);
+    const dom0 = new Uint8Array(N);
+    const assigned0 = new Uint8Array(N);
+    for (let i = 0; i < N; i++) if (st[i] === 0) dom0[i] = SN_ALL;
+    let nodes = 0;
+    const cap = nodeCap || 30000;
+    const vals = [0, 1, 2];
+
+    function dfs(dom, assigned) {
+      if (++nodes > cap) return null;
+      let posA = 0, negA = 0;
+      for (let i = 0; i < N; i++) {
+        if (!assigned[i]) continue;
+        if (dom[i] === SN_POS) posA++;
+        else if (dom[i] === SN_NEG) negA++;
+      }
+      const Pl = P - posA, Ql = Q - negA;
+      if (Pl < 0 || Ql < 0) return null;
+      if (!signedPropagate(dom, Pl, Ql, C, N, assigned)) return null;
+      let pick = -1, bestScore = 1e9;
+      for (let v = 0; v < C.nV; v++) {
+        const d = dom[C.varCells[v]];
+        const n = snPop3(d);
+        if (n <= 1) continue;
+        const score = n * 1000 - deg[v];
+        if (score < bestScore) { bestScore = score; pick = C.varCells[v]; }
+      }
+      if (pick === -1) {
+        const chosenPos = new Set(), chosenNeg = new Set();
+        for (let i = 0; i < N; i++) {
+          if (st[i] !== 0) continue;
+          const d = dom[i];
+          if (!d || (inCon[i] && snPop3(d) > 1)) return null;
+          if (d === SN_POS) chosenPos.add(i);
+          else if (d === SN_NEG) chosenNeg.add(i);
+        }
+        const poolPos = [], poolNeg = [];
+        for (let t = 0; t < outer.length; t++) {
+          const c = outer[t], d = dom[c];
+          if (assigned[c] || d === SN_POS || d === SN_NEG) continue;
+          if (d & SN_POS) poolPos.push(c);
+          if (d & SN_NEG) poolNeg.push(c);
+        }
+        const needP = P - chosenPos.size, needQ = Q - chosenNeg.size;
+        if (needP < 0 || needQ < 0 || needP > poolPos.length || needQ > poolNeg.length) return null;
+        for (let k = 0; k < needP; k++) {
+          const j = k + Math.floor(rng() * (poolPos.length - k));
+          const t = poolPos[k]; poolPos[k] = poolPos[j]; poolPos[j] = t;
+          chosenPos.add(poolPos[k]);
+        }
+        const availNeg = poolNeg.filter(c => !chosenPos.has(c));
+        if (needQ > availNeg.length) return null;
+        for (let k = 0; k < needQ; k++) {
+          const j = k + Math.floor(rng() * (availNeg.length - k));
+          const t = availNeg[k]; availNeg[k] = availNeg[j]; availNeg[j] = t;
+          chosenNeg.add(availNeg[k]);
+        }
+        const mine = new Int8Array(N);
+        for (let i = 0; i < N; i++) {
+          if (st[i] === 2) mine[i] = 1;
+          else if (st[i] === 3) mine[i] = -1;
+          else if (chosenPos.has(i)) mine[i] = 1;
+          else if (chosenNeg.has(i)) mine[i] = -1;
+        }
+        return mine;
+      }
+      for (let k = 2; k > 0; k--) { const j = Math.floor(rng() * (k + 1)); const t = vals[k]; vals[k] = vals[j]; vals[j] = t; }
+      for (let k = 0; k < 3; k++) {
+        const vi = vals[k];
+        if (!(dom[pick] & SN_DOM_BIT[vi])) continue;
+        const d2 = dom.slice();
+        const a2 = assigned.slice();
+        d2[pick] = SN_DOM_BIT[vi];
+        a2[pick] = 1;
+        const res = dfs(d2, a2);
+        if (res) return res;
+      }
+      return null;
+    }
+    return dfs(dom0, assigned0);
+  }
+
+  /** 小解空间精确枚举：超过 cap 即放弃，返回 null 交由 MCMC 处理 */
+  function enumerateSignedSolutions(N, st, adj, nb, P, Q, cap, C0) {
+    const C = C0 || signedBuildCons(N, st, adj, nb, P, Q);
+    if (!C) return null;
+    if (C.U === 0) return [new Int8Array(N)];
+    if (C.U > 22) return null;
+    const dom0 = new Uint8Array(N), assigned0 = new Uint8Array(N);
+    for (let i = 0; i < N; i++) if (st[i] === 0) dom0[i] = SN_ALL;
+    const out = [];
+    function dfs(dom, assigned) {
+      if (out.length > cap) return;
+      let posA = 0, negA = 0;
+      for (let i = 0; i < N; i++) {
+        if (!assigned[i]) continue;
+        if (dom[i] === SN_POS) posA++;
+        else if (dom[i] === SN_NEG) negA++;
+      }
+      const Pl = P - posA, Ql = Q - negA;
+      if (Pl < 0 || Ql < 0) return;
+      if (!signedPropagate(dom, Pl, Ql, C, N, assigned)) return;
+      let pick = -1, bestPop = 9;
+      for (let v = 0; v < C.nV; v++) {
+        const d = dom[C.varCells[v]], p = snPop3(d);
+        if (p <= 1) continue;
+        if (p < bestPop) { bestPop = p; pick = C.varCells[v]; }
+      }
+      if (pick === -1) {
+        let mustP = 0, mustQ = 0;
+        const outer = [];
+        for (let i = 0; i < N; i++) {
+          if (st[i] !== 0) continue;
+          if (C.varIdx[i] >= 0) {
+            if (dom[i] !== SN_POS && dom[i] !== SN_NEG && dom[i] !== SN_ZERO) return;
+            if (dom[i] === SN_POS) mustP++;
+            else if (dom[i] === SN_NEG) mustQ++;
+          } else outer.push(i);
+        }
+        const mine = new Int8Array(N);
+        for (let i = 0; i < N; i++) {
+          if (st[i] === 2) mine[i] = 1;
+          else if (st[i] === 3) mine[i] = -1;
+          else if (dom[i] === SN_POS) mine[i] = 1;
+          else if (dom[i] === SN_NEG) mine[i] = -1;
+        }
+        const remP = P - mustP, remQ = Q - mustQ;
+        if (remP < 0 || remQ < 0 || remP + remQ > outer.length) return;
+        (function fillOuter(idx, lp, lq) {
+          if (out.length > cap || lp < 0 || lq < 0 || lp + lq > outer.length - idx) return;
+          if (idx === outer.length) { if (lp === 0 && lq === 0) out.push(mine.slice()); return; }
+          const c = outer[idx];
+          mine[c] = 0; fillOuter(idx + 1, lp, lq);
+          if (lp > 0) { mine[c] = 1; fillOuter(idx + 1, lp - 1, lq); }
+          if (lq > 0) { mine[c] = -1; fillOuter(idx + 1, lp, lq - 1); }
+          mine[c] = 0;
+        })(0, remP, remQ);
+        return;
+      }
+      for (let vi = 0; vi < 3; vi++) {
+        if (!(dom[pick] & SN_DOM_BIT[vi])) continue;
+        const d2 = dom.slice(), a2 = assigned.slice();
+        d2[pick] = SN_DOM_BIT[vi]; a2[pick] = 1;
+        dfs(d2, a2);
+        if (out.length > cap) return;
+      }
+    }
+    dfs(dom0, assigned0);
+    return out.length > cap ? null : out;
+  }
+
+  function signedAdj(mine, nb) {
+    const N = mine.length, adj = new Int8Array(N);
+    for (let i = 0; i < N; i++) {
+      if (!mine[i]) continue;
+      const list = nb[i];
+      for (let k = 0; k < list.length; k++) adj[list[k]] += mine[i];
+    }
+    return adj;
+  }
+
+  /** 与 Game._flood 一致：反雷抵消出的 0 不是真正空格，不连锁；返回展开格数 */
+  function signedFlood(mine, adj, nb, open, c) {
+    if (open[c] || mine[c]) return 0;
+    open[c] = 1;
+    const st = [c];
+    let flood = 0;
+    while (st.length) {
+      const cur = st.pop();
+      flood++;
+      if (adj[cur] !== 0) continue;
+      let blank = true;
+      for (const n of nb[cur]) if (mine[n]) { blank = false; break; }
+      if (!blank) continue;
+      for (const n of nb[cur]) {
+        if (open[n] || mine[n]) continue;
+        open[n] = 1;
+        st.push(n);
+      }
+    }
+    return flood;
+  }
+
+  /** 对称交换 MCMC：平稳分布为一致雷区上的均匀分布，避免 DFS 首解采样偏差 */
+  function createSignedSampler(N, st, adj, nb, P, Q, rng, C0) {
+    const C = C0 || signedBuildCons(N, st, adj, nb, P, Q);
+    if (!C) return null;
+    const sig = new Array(N);
+    const groups = new Map();
+    const clueCells = [], varsByCell = new Array(N);
+    for (let i = 0; i < N; i++) {
+      if (st[i] !== 1) continue;
+      const vars = [];
+      for (const n of nb[i]) if (st[n] === 0) vars.push(n);
+      if (vars.length) { clueCells.push(i); varsByCell[i] = vars; }
+    }
+    for (let i = 0; i < N; i++) {
+      if (st[i] !== 0) { sig[i] = null; continue; }
+      const list = [];
+      for (const c of clueCells) {
+        for (const n of varsByCell[c]) if (n === i) { list.push(c); break; }
+      }
+      sig[i] = list;
+      const key = list.join(',');
+      let grp = groups.get(key);
+      if (!grp) { grp = []; groups.set(key, grp); }
+      grp.push(i);
+    }
+    const multiGroups = [];
+    for (const grp of groups.values()) if (grp.length > 1) multiGroups.push(grp);
+    const unknownCells = [], constrainedCells = [];
+    for (let i = 0; i < N; i++) {
+      if (st[i] !== 0) continue;
+      unknownCells.push(i);
+      if (sig[i].length) constrainedCells.push(i);
+    }
+    function checkAffected(mine, affected) {
+      for (const c of affected) {
+        let s = 0;
+        for (const n of nb[c]) {
+          if (st[n] === 2) s += 1;
+          else if (st[n] === 3) s -= 1;
+          else if (st[n] === 0) s += mine[n];
+        }
+        if (s !== adj[c]) return false;
+      }
+      return true;
+    }
+    function validSwap(mine, i, j) {
+      if (mine[i] === mine[j]) return false;
+      const affected = sig[i].concat(sig[j]);
+      const vi = mine[i], vj = mine[j];
+      mine[i] = vj; mine[j] = vi;
+      if (!checkAffected(mine, affected)) { mine[i] = vi; mine[j] = vj; return false; }
+      return true;
+    }
+    function validCycle(mine, i, j, k) {
+      const affected = sig[i].concat(sig[j], sig[k]);
+      const vi = mine[i], vj = mine[j], vk = mine[k];
+      mine[i] = vj; mine[j] = vk; mine[k] = vi;
+      if (!checkAffected(mine, affected)) { mine[i] = vi; mine[j] = vj; mine[k] = vk; return false; }
+      return true;
+    }
+    function validDoubleSwap(mine, a, b, c, d) {
+      const affected = sig[a].concat(sig[b], sig[c], sig[d]);
+      const va = mine[a], vb = mine[b], vc = mine[c], vd = mine[d];
+      mine[a] = vb; mine[b] = va; mine[c] = vd; mine[d] = vc;
+      if (!checkAffected(mine, affected)) {
+        mine[a] = va; mine[b] = vb; mine[c] = vc; mine[d] = vd; return false;
+      }
+      return true;
+    }
+    function move(mine) {
+      const r = rng();
+      if (r < 0.25 && multiGroups.length) {
+        const g = multiGroups[Math.floor(rng() * multiGroups.length)];
+        const i = g[Math.floor(rng() * g.length)], j = g[Math.floor(rng() * g.length)];
+        validSwap(mine, i, j);
+      } else if (r < 0.55 && constrainedCells.length >= 2 && unknownCells.length >= 3) {
+        const i = constrainedCells[Math.floor(rng() * constrainedCells.length)];
+        const j = constrainedCells[Math.floor(rng() * constrainedCells.length)];
+        if (j === i) return;
+        const k = unknownCells[Math.floor(rng() * unknownCells.length)];
+        if (k === i || k === j) return;
+        if (rng() < 0.5) validCycle(mine, i, j, k); else validCycle(mine, i, k, j);
+      } else if (r < 0.80 && unknownCells.length >= 4) {
+        const pick = [];
+        while (pick.length < 4) {
+          const c = unknownCells[Math.floor(rng() * unknownCells.length)];
+          if (pick.indexOf(c) === -1) pick.push(c);
+        }
+        const p = rng();
+        if (p < 1 / 3) validDoubleSwap(mine, pick[0], pick[1], pick[2], pick[3]);
+        else if (p < 2 / 3) validDoubleSwap(mine, pick[0], pick[2], pick[1], pick[3]);
+        else validDoubleSwap(mine, pick[0], pick[3], pick[1], pick[2]);
+      } else if (clueCells.length) {
+        const c = clueCells[Math.floor(rng() * clueCells.length)];
+        const vars = varsByCell[c];
+        if (vars.length < 2) return;
+        const i = vars[Math.floor(rng() * vars.length)], j = vars[Math.floor(rng() * vars.length)];
+        validSwap(mine, i, j);
+      }
+    }
+    function init() {
+      for (let t = 0; t < 100; t++) {
+        const m = sampleSignedLayout(N, st, adj, nb, P, Q, rng, 60000, C);
+        if (m) return m;
+      }
+      return null;
+    }
+    function sample(opts) {
+      const mine = (opts && opts.init) ? opts.init.slice() : init();
+      if (!mine) return null;
+      const burn = opts && opts.burn != null ? opts.burn : 250;
+      const thin = opts && opts.thin != null ? opts.thin : 60;
+      for (let t = 0; t < burn; t++) move(mine);
+      return {
+        mine: mine,
+        step: function () { for (let t = 0; t < thin; t++) move(mine); return mine; }
+      };
+    }
+    return { sample: sample };
+  }
+
+  /** 粒子耗尽时的后备正雷风险估计 */
+  function heuristicPosRisk(N, simSt, adj0, nb, simP, simQ, C, risk) {
+    let U = 0;
+    for (let i = 0; i < N; i++) if (simSt[i] === 0) U++;
+    if (U === 0) return;
+    const p0 = simP / U, q0 = simQ / U, s0 = p0 - q0;
+    risk.fill(-1);
+    for (let ci = 0; ci < C.nC; ci++) {
+      const len = C.conStart[ci + 1] - C.conStart[ci];
+      const s = C.conNeed[ci];
+      let p = p0 + (s - len * s0) / (2 * len);
+      if (p < 0) p = 0; else if (p > 1) p = 1;
+      for (let q = C.conStart[ci]; q < C.conStart[ci + 1]; q++) {
+        const c = C.conVars[q];
+        if (risk[c] < 0) risk[c] = p; else risk[c] = (risk[c] + p) * 0.5;
+      }
+    }
+    for (let i = 0; i < N; i++) if (simSt[i] === 0 && risk[i] < 0) risk[i] = p0;
+  }
+
+  /**
+   * 正反雷通关概率估算：均匀采样一致雷区，模拟「先逻辑推理、受阻猜正雷概率最低格」。
+   * run(n) 接口与 createWinProbJob 一致，供 UI 同步/分块异步调用。
+   */
+  function createSignedWinProbJob(o) {
+    const rows = o.rows, cols = o.cols, N = rows * cols;
+    const nb = o.nb || neighborsOf(rows, cols);
+    const st0 = o.state, adj0 = o.adj;
+    const P0 = o.posMines | 0, Q0 = o.negMines | 0;
+    const rng = o.rng || mulberry32((o.seed != null ? o.seed : 1) >>> 0);
+    let U = 0;
+    for (let i = 0; i < N; i++) if (st0[i] === 0) U++;
+    const fail = (reason) => ({ ok: false, reason: reason, unknown: U, posLeft: P0, negLeft: Q0 });
+    if (P0 < 0 || Q0 < 0 || P0 + Q0 > U) return fail('inconsistent');
+    const trivial = (rate) => ({
+      ok: true, trivial: true, unknown: U, posLeft: P0, negLeft: Q0,
+      layouts: 1, samples: 0, wins: 0,
+      run: function () { return { samples: 0, wins: 0, winRate: rate }; }
+    });
+    if (P0 === 0 || U === 0) return trivial(1);
+
+    const C0 = signedBuildCons(N, st0, adj0, nb, P0, Q0);
+    if (!C0) return fail('inconsistent');
+    const domInit = new Uint8Array(N);
+    for (let i = 0; i < N; i++) if (st0[i] === 0) domInit[i] = SN_ALL;
+    if (!signedPropagate(domInit, P0, Q0, C0, N)) return fail('inconsistent');
+    if (domInit.every((d, i) => !d || !(d & SN_POS))) return trivial(1);
+
+    const maxLayouts = o.maxLayouts != null ? o.maxLayouts : (N <= 100 ? 96 : (N <= 500 ? 64 : 32));
+    const layouts = [], layoutAdjs = [];
+    const tSample = Date.now();
+    let chain = null;
+    const exactSmall = enumerateSignedSolutions(N, st0, adj0, nb, P0, Q0, maxLayouts, C0);
+    if (exactSmall && exactSmall.length) {
+      for (const m of exactSmall) { layouts.push(m); layoutAdjs.push(signedAdj(m, nb)); }
+    } else {
+      if (o.useMcmc !== false) {
+        const smp = createSignedSampler(N, st0, adj0, nb, P0, Q0, rng, C0);
+        if (smp) chain = smp.sample({
+          burn: o.mcmcBurn != null ? o.mcmcBurn : 250,
+          thin: o.mcmcThin != null ? o.mcmcThin : 60
+        });
+      }
+      for (let k = 0; k < maxLayouts; k++) {
+        const m = chain ? chain.step() : sampleSignedLayout(N, st0, adj0, nb, P0, Q0, rng, 60000, C0);
+        if (!m) break;
+        layouts.push(m.slice());
+        layoutAdjs.push(signedAdj(m, nb));
+        if (k >= 7 && Date.now() - tSample > (o.sampleMs || 15)) break;
+      }
+    }
+    if (layouts.length === 0) return fail('complex');
+    const M = layouts.length;
+
+    const baseSafe = (() => { let c = 0; for (let i = 0; i < N; i++) if (st0[i] === 1) c++; return c; })();
+    const totalSafe = baseSafe + U - P0 - Q0;
+    const simSt = new Uint8Array(N);
+    const openBuf = new Uint8Array(N);
+    const dom = new Uint8Array(N);
+    const risk = new Float64Array(N);
+    const hRisk = new Float64Array(N);
+    const active = new Int32Array(M);
+    const activeNew = new Int32Array(M);
+    const particles = new Array(M);
+    const particleAdjs = new Array(M);
+    let activeCount = M;
+    let samples = 0, wins = 0, simP = P0, simQ = Q0, revealedSafe = baseSafe;
+    const tJobStart = Date.now();
+    let replenishCount = 0;
+
+    function replenish(simAdj) {
+      if (o.noReplenish) return false;
+      if (++replenishCount > 6 || Date.now() - tJobStart > (o.simMs || 25)) return false;
+      const C = signedBuildCons(N, simSt, simAdj, nb, simP, simQ);
+      if (!C) return false;
+      const smp = createSignedSampler(N, simSt, simAdj, nb, simP, simQ, rng, C);
+      if (!smp) return false;
+      const chain2 = smp.sample({ burn: 20, thin: 5, init: activeCount > 0 ? particles[active[0]] : null });
+      if (!chain2) return false;
+      for (let k = 0; k < M; k++) {
+        particles[k] = chain2.step().slice();
+        particleAdjs[k] = signedAdj(particles[k], nb);
+      }
+      activeCount = M;
+      for (let k = 0; k < M; k++) active[k] = k;
+      return true;
+    }
+
+    function filterActive(i, clue) {
+      let n = 0;
+      for (let t = 0; t < activeCount; t++) {
+        const k = active[t];
+        if (particles[k][i] === 0 && particleAdjs[k][i] === clue) activeNew[n++] = k;
+      }
+      activeCount = n;
+      for (let t = 0; t < n; t++) active[t] = activeNew[t];
+    }
+
+    function revealSafeCell(layout, layoutAdj, c) {
+      if (simSt[c] === 1) return;
+      simSt[c] = 1; revealedSafe++;
+      filterActive(c, layoutAdj[c]);
+      signedFlood(layout, layoutAdj, nb, openBuf, c);
+      for (let q = 0; q < N; q++) {
+        if (openBuf[q] && simSt[q] === 0) {
+          simSt[q] = 1; revealedSafe++;
+          filterActive(q, layoutAdj[q]);
+        }
+      }
+    }
+
+    function simulateOne(layout, layoutAdj) {
+      simSt.set(st0);
+      simP = P0; simQ = Q0; revealedSafe = baseSafe;
+      openBuf.fill(0);
+      for (let i = 0; i < N; i++) if (simSt[i] === 1) openBuf[i] = 1;
+      activeCount = M;
+      for (let k = 0; k < M; k++) {
+        active[k] = k;
+        particles[k] = layouts[k];
+        particleAdjs[k] = layoutAdjs[k];
+      }
+      const maxSteps = N * 2 + 20;
+      for (let step = 0; step < maxSteps; step++) {
+        if (revealedSafe >= totalSafe) return true;
+        const C = signedBuildCons(N, simSt, layoutAdj, nb, simP, simQ);
+        if (!C) return false;
+        for (let i = 0; i < N; i++) dom[i] = simSt[i] === 0 ? SN_ALL : 0;
+        if (!signedPropagate(dom, simP, simQ, C, N)) return false;
+        let acted = false;
+        for (let i = 0; i < N; i++) {
+          if (simSt[i] === 0 && dom[i] === SN_POS) { simSt[i] = 2; simP--; acted = true; }
+        }
+        for (let i = 0; i < N; i++) {
+          if (simSt[i] !== 0 || (dom[i] & SN_POS)) continue;
+          const v = layout[i];
+          if (v === 1) return false;
+          if (v === -1) { simSt[i] = 3; simQ--; }
+          else revealSafeCell(layout, layoutAdj, i);
+          acted = true;
+          break;
+        }
+        if (acted) continue;
+        if (activeCount < 8) replenish(layoutAdj);
+        if (activeCount > 0) {
+          risk.fill(0);
+          for (let t = 0; t < activeCount; t++) {
+            const m = particles[active[t]];
+            for (let i = 0; i < N; i++) if (simSt[i] === 0 && m[i] === 1) risk[i] += 1;
+          }
+          for (let i = 0; i < N; i++) if (simSt[i] === 0) risk[i] /= activeCount;
+        } else {
+          heuristicPosRisk(N, simSt, layoutAdj, nb, simP, simQ, C, hRisk);
+          risk.set(hRisk);
+        }
+        let guess = -1, best = Infinity;
+        for (let i = 0; i < N; i++) {
+          if (simSt[i] !== 0) continue;
+          const r = risk[i];
+          if (r < best - 1e-12 || (Math.abs(r - best) <= 1e-12 && (guess === -1 || i < guess))) {
+            best = r; guess = i;
+          }
+        }
+        if (guess < 0) return revealedSafe >= totalSafe;
+        const v = layout[guess];
+        if (v === 1) return false;
+        if (v === -1) { simSt[guess] = 3; simQ--; }
+        else revealSafeCell(layout, layoutAdj, guess);
+      }
+      return revealedSafe >= totalSafe;
+    }
+
+    return {
+      ok: true, trivial: false, unknown: U, posLeft: P0, negLeft: Q0,
+      layouts: M, samples: 0, wins: 0,
+      run: function (n) {
+        const cnt = n || 1;
+        for (let t = 0; t < cnt; t++) {
+          const k = samples % M;
+          if (simulateOne(layouts[k], layoutAdjs[k])) wins++;
+          samples++;
+        }
+        return { samples: samples, wins: wins, winRate: samples > 0 ? wins / samples : 1 };
+      }
+    };
+  }
+
+  /** 正反雷局面的观感评分：越少抵消 0（假空白）、越自然的首击展开与负数字分布越好 */
+  function signedBoardScore(mine, rows, cols, start, nb, N, pos, neg, pool, buf) {
+    const adj = buf.adj, hasAdj = buf.hasAdj, open = buf.open;
+    adj.fill(0); hasAdj.fill(0); open.fill(0);
+    for (let i = 0; i < N; i++) {
+      if (!mine[i]) continue;
+      const list = nb[i];
+      for (let k = 0; k < list.length; k++) {
+        adj[list[k]] += mine[i];
+        hasAdj[list[k]] = 1;
+      }
+    }
+    const flood = signedFlood(mine, adj, nb, open, start);
+    const rectPen = N <= 300 ? floodRectPenalty(rows, cols, open, 1) * 1.1 : 0;
+    let fakeZero = 0, negClues = 0, extreme = 0;
+    for (let i = 0; i < N; i++) {
+      if (adj[i] === 0 && hasAdj[i]) fakeZero++;
+      if (adj[i] < 0) negClues++;
+      if (adj[i] >= 5 || adj[i] <= -4) extreme++;
+    }
+    let pairs = 0;
+    for (let t = 0; t < pool.length; t++) {
+      const i = pool[t];
+      if (!mine[i]) continue;
+      const r = (i / cols) | 0, c = i % cols;
+      if (c + 1 < cols && mine[i + 1]) pairs++;
+      if (r + 1 < rows && mine[i + cols]) pairs++;
+      if (r + 1 < rows && c + 1 < cols && mine[i + cols + 1]) pairs++;
+      if (r + 1 < rows && c > 0 && mine[i + cols - 1]) pairs++;
+    }
+    const density = (pos + neg) / N;
+    const targetFlood = Math.max(8, Math.min(40, N * (0.30 - density * 0.45)));
+    const minFlood = Math.max(4, N * 0.04);
+    let s = fakeZero * 3.2;
+    s += Math.abs(flood - targetFlood) / Math.max(1, targetFlood) * 14;
+    if (flood < minFlood) s += (minFlood - flood) * 2.0;
+    const negTarget = Math.max(2, Math.min(neg * 1.6, N * 0.12));
+    s += Math.max(0, negTarget - negClues);
+    s += pairs * 0.45 + extreme * 0.8 + rectPen;
+    return s;
+  }
+
+  /** 在候选池上随机布设 pos 个正雷、neg 个反雷 */
+  function signedRandomLayout(pool, cells, neg, rng, mine) {
+    mine.fill(0);
+    const p = pool.slice();
+    for (let k = 0; k < cells; k++) {
+      const j = k + Math.floor(rng() * (p.length - k));
+      const tmp = p[k]; p[k] = p[j]; p[j] = tmp;
+      mine[p[k]] = 1;
+    }
+    for (let k = 0; k < neg; k++) {
+      const j = k + Math.floor(rng() * (cells - k));
+      const tmp = p[k]; p[k] = p[j]; p[j] = tmp;
+      mine[p[k]] = -1;
+    }
+  }
+
+  /**
+   * 正反雷布局：正雷记 +1，反雷记 -1；总雷数按净值计算（正雷数 - 反雷数）。
+   * 反雷数量约为配置雷数的 28%，并保证在首击安全区外放得下；
+   * 通过多候选 + 保号局部搜索压制「抵消 0」假空白、控制首击展开与雷格聚集。
+   * @returns {{ok:boolean, mine:Int8Array|null, pos:number, neg:number, mines:number, mineCells:number}}
+   */
+  function generateSignedMine(opts) {
+    const rows = opts.rows, cols = opts.cols, start = opts.start;
+    const N = rows * cols, net = Math.max(1, opts.mines | 0);
+    const nb = opts.nb || neighborsOf(rows, cols);
+    const rng = opts.rng || Math.random;
+    let pos, neg, cells;
+    if (opts.posMines > 0 && opts.negMines > 0) {
+      // 自定义正/反雷数量：净值 = 正雷 − 反雷，雷格数 = 正雷 + 反雷
+      pos = opts.posMines | 0;
+      neg = opts.negMines | 0;
+      cells = pos + neg;
+    } else {
+      // 总雷格数 = 正雷 + 反雷 = net + 2*neg，必须留出首击安全区
+      const negMax = Math.max(0, Math.floor((N - 1 - net) / 2));
+      neg = Math.min(negMax, Math.max(1, Math.round(net * 0.28)));
+      pos = net + neg;
+      cells = pos + neg;
+    }
+    if (cells > N - 1 || neg < 1 || pos <= neg) {
+      return { ok: false, mine: null, pos: 0, neg: 0, mines: net, mineCells: 0 };
+    }
+    let zone = buildZone(rows, cols, start, cells, nb, rng);
+    let pool = [];
+    for (let i = 0; i < N; i++) if (!zone.has(i)) pool.push(i);
+    if (pool.length < cells) {
+      zone = new Set([start]);
+      pool = [];
+      for (let i = 0; i < N; i++) if (!zone.has(i)) pool.push(i);
+    }
+    if (pool.length < cells) {
+      return { ok: false, mine: null, pos: 0, neg: 0, mines: net, mineCells: 0 };
+    }
+    const buf = { adj: new Int8Array(N), hasAdj: new Uint8Array(N), open: new Uint8Array(N) };
+    const best = new Int8Array(N), cand = new Int8Array(N);
+    const posCells = [], negCells = [], emptyCells = [];
+    let bestScore = Infinity;
+    const tries = N <= 100 ? 16 : (N <= 500 ? 10 : 6);
+    for (let t = 0; t < tries; t++) {
+      signedRandomLayout(pool, cells, neg, rng, cand);
+      const sc = signedBoardScore(cand, rows, cols, start, nb, N, pos, neg, pool, buf);
+      if (sc < bestScore) { best.set(cand); bestScore = sc; }
+    }
+    const steps = N <= 100 ? 140 : (N <= 500 ? 110 : 70);
+    for (let s = 0; s < steps; s++) {
+      cand.set(best);
+      posCells.length = 0; negCells.length = 0; emptyCells.length = 0;
+      for (let t = 0; t < pool.length; t++) {
+        const c = pool[t];
+        if (cand[c] === 1) posCells.push(c);
+        else if (cand[c] === -1) negCells.push(c);
+        else emptyCells.push(c);
+      }
+      const r = rng();
+      if (r < 0.40 && posCells.length && negCells.length) {
+        const a = posCells[Math.floor(rng() * posCells.length)];
+        const b = negCells[Math.floor(rng() * negCells.length)];
+        cand[a] = -1; cand[b] = 1;
+      } else if (r < 0.80 && emptyCells.length && (posCells.length || negCells.length)) {
+        const src = rng() < 0.5 ? posCells : negCells;
+        const a = src[Math.floor(rng() * src.length)];
+        const b = emptyCells[Math.floor(rng() * emptyCells.length)];
+        cand[b] = cand[a]; cand[a] = 0;
+      } else {
+        const a = pool[Math.floor(rng() * pool.length)];
+        const b = pool[Math.floor(rng() * pool.length)];
+        const tmp = cand[a]; cand[a] = cand[b]; cand[b] = tmp;
+      }
+      const sc = signedBoardScore(cand, rows, cols, start, nb, N, pos, neg, pool, buf);
+      if (sc < bestScore) { best.set(cand); bestScore = sc; }
+    }
+    return { ok: true, mine: best, pos: pos, neg: neg, mines: net, mineCells: cells };
   }
 
   /** 无猜/纯猜搜索内用：在预分配候选池上从整个池中取 count 个，记录交换轨迹 */
@@ -3138,7 +4075,7 @@
       return { ok: true, mine: new Uint8Array(N), attempts: 0, ms: 0, reason: 'empty' };
     }
 
-    const zoneSet = buildZone(rows, cols, start, mines, nb);
+    const zoneSet = buildZone(rows, cols, start, mines, nb, rng);
     const zoneMask = new Uint8Array(N);
     zoneSet.forEach(function (i) { zoneMask[i] = 1; });
     const poolLen = N - zoneSet.size;
@@ -3169,6 +4106,8 @@
     let floodMark = 0;
     const CLUMP_LIMIT = 1.05 + Math.max(0, density - 0.30) * 1.0;
     const FLOOD_LIMIT = Math.max(6, Math.floor(N * 0.32));
+    // 小盘更容易围出纯矩形：对首击展开形状设硬阈值，大盘保持原成功率
+    const RECT_LIMIT = N <= 200 ? 4.5 : Infinity;
 
     let bestSolvedMine = null;      // 已求解候选中综合质量最好的布局
     let bestSolvedScore = Infinity;
@@ -3178,8 +4117,9 @@
     function solvedQualityOK() {
       const score = clumpScore(mine, rows, cols, mines, rowCount, colCount, quadCount);
       const floodBig = floodTooBig(adj, start, nb, floodSeen, floodStack, ++floodMark, FLOOD_LIMIT);
-      if (score <= CLUMP_LIMIT && !floodBig) return true;
-      const rank = score + (floodBig ? 1 : 0);
+      const rectPen = !floodBig && N <= 300 ? floodRectPenalty(rows, cols, floodSeen, floodMark) : 0;
+      if (score <= CLUMP_LIMIT && !floodBig && rectPen <= RECT_LIMIT) return true;
+      const rank = score + (floodBig ? 1 : 0) + rectPen * 0.08;
       if (rank < bestSolvedScore) {
         bestSolvedScore = rank;
         if (!bestSolvedMine) bestSolvedMine = new Uint8Array(N);
@@ -3337,12 +4277,23 @@
     const nb = opts.nb || neighborsOf(rows, cols);
     if (mines <= 0) return { ok: true, mine: new Uint8Array(N), unknown: 0, attempts: 0, ms: 0 };
 
-    const zoneSet = buildZone(rows, cols, start, mines, nb);
+    const zoneSet = buildZone(rows, cols, start, mines, nb, rng);
     const zoneMask = new Uint8Array(N);
     zoneSet.forEach(function (i) { zoneMask[i] = 1; });
     if (mines > N - zoneSet.size) return { ok: false, mine: null, unknown: 0, attempts: 0, ms: 0 };
     const ctx = createCtx(rows, cols);
     const swapTouched = new Int32Array(24);
+    const grSeen = new Int32Array(N), grStack = new Int32Array(N);
+    let grMark = 0;
+    /** 首击展开形状与最小规模扣分（小盘生效，避免首击只开一个小矩形方块） */
+    function shapePenalty(a) {
+      if (N > 300) return 0;
+      const mark = ++grMark;
+      const cnt = floodReach(a, start, nb, grSeen, grStack, mark);
+      const target = Math.max(10, Math.min(28, N * 0.20));
+      const sizePen = Math.max(0, target - cnt) * 1.2;
+      return floodRectPenalty(rows, cols, grSeen, mark) * 2.2 + sizePen;
+    }
 
     const t0 = Date.now();
     let attempts = 0, bestScore = -1, bestMine = null;
@@ -3366,7 +4317,7 @@
 
       let res = solveCtx(ctx, cur, adj, nb, start, mines, nodeCap);
       if (res.invalid) return;
-      let score = res.unknown;
+      let score = res.unknown - shapePenalty(adj);
       let attemptBest = score;
       let bestCur = cur.slice();
       let stagnant = 0;
@@ -3386,13 +4337,14 @@
         // 退火：前期允许小幅变差，后期只接受改进
         const cool = 1 - s / steps;
         const tolerance = Math.ceil(3 * cool);
-        const improved = cres.unknown > score;
+        const candScore = cres.unknown - shapePenalty(cadj);
+        const improved = candScore > score;
         const accept = improved ||
-          (cres.unknown >= score - tolerance && rng() < 0.32 * cool);
+          (candScore >= score - tolerance && rng() < 0.32 * cool);
         if (accept) {
           cur = cand;
           adj = cadj;
-          score = cres.unknown;
+          score = candScore;
           stagnant = improved ? 0 : stagnant + 1;
           if (score > attemptBest) { attemptBest = score; bestCur = cand.slice(); }
         } else {
@@ -3497,7 +4449,7 @@
       return { ok: true, mine: new Uint8Array(N), mix: mix, score: 0, firstFlood: 0, attempts: 0, ms: 0 };
     }
 
-    const zoneSet = buildZone(rows, cols, start, cells, nb);
+    const zoneSet = buildZone(rows, cols, start, cells, nb, rng);
     const zoneMask = new Uint8Array(N);
     zoneSet.forEach(function (i) { zoneMask[i] = 1; });
     const pool = [];
@@ -3528,6 +4480,7 @@
     function playabilityScore(mine, adj) {
       const R = floodCount(adj);
       const ratio = R / N;
+      const rectPen = N <= 300 ? floodRectPenalty(rows, cols, floodSeen, floodMark) * 0.7 : 0;
       let sc = 0;
       if (ratio < 0.05) sc -= (0.05 - ratio) * 260;
       else if (ratio > 0.30) sc -= (ratio - 0.30) * 220;
@@ -3555,6 +4508,7 @@
       }
       sc -= triples * 0.9;
       sc -= Math.max(0, cells / N - 0.30) * 90;
+      sc -= rectPen;
       return sc;
     }
 
@@ -3684,11 +4638,30 @@
     const rng = o.rng || Math.random;
     const mode = o.mode || 'classic';
     const t0 = Date.now();
+    let effMines = mines;
     const res = {
       ok: false, mode: mode, fallback: null, mine: null,
-      mix: null, mineCells: 0, mines: mines, guessCount: 0, firstFlood: 0,
+      mix: null, signed: null, mineCells: 0, mines: mines, guessCount: 0, firstFlood: 0,
       attempts: 0, ms: 0
     };
+
+    if (mode === 'signedMine') {
+      const sr = generateSignedMine({ rows: rows, cols: cols, mines: mines, start: start, nb: nb, rng: rng,
+        posMines: o.posMines, negMines: o.negMines });
+      if (sr.ok) {
+        res.ok = true;
+        res.mine = sr.mine;
+        res.signed = { pos: sr.pos, neg: sr.neg };
+        res.mix = { single: sr.pos, double: sr.neg, triple: 0 };
+        res.mines = sr.mines;
+        res.mineCells = sr.mineCells;
+        res.ms = Date.now() - t0;
+        return res;
+      }
+      res.error = '雷数过多，无法放置反雷';
+      res.ms = Date.now() - t0;
+      return res;
+    }
 
     if (mode === 'multiMine') {
       const mix = o.mix || splitMineMix(mines);
@@ -3706,21 +4679,9 @@
         res.ms = Date.now() - t0;
         return res;
       }
-      // 降级：按总雷数退回普通单雷随机布局
+      // 降级：按总雷数落入公共随机布雷段（同样享受首击形状优化）
       res.fallback = 'multiMine';
-      const total = mixUnits(mix) || mines;
-      let used = total;
-      let fm = placeRandom(N, total, buildZone(rows, cols, start, total, nb), rng);
-      if (!fm) {
-        used = Math.max(0, Math.min(total, N - 1));
-        fm = placeRandom(N, used, new Set([start]), rng);
-      }
-      res.mine = fm;
-      res.mines = used;
-      res.mix = { single: used, double: 0, triple: 0 };
-      res.mineCells = used;
-      res.ms = Date.now() - t0;
-      return res;
+      effMines = Math.max(0, Math.min(mixUnits(mix) || mines, N - 1));
     }
 
     if (mode === 'noGuess') {
@@ -3756,19 +4717,36 @@
       res.fallback = 'guessHeavy';
     }
 
-    /* 普通模式或降级回退：首击安全区外均匀随机布雷 */
-    let fm = placeRandom(N, mines, buildZone(rows, cols, start, mines, nb), rng);
-    if (!fm) fm = placeRandom(N, mines, new Set([start]), rng);
+    /* 普通模式或降级回退：多候选随机布雷，择优打散首击纯矩形安全区 */
+    const zoneSet = buildZone(rows, cols, start, effMines, nb, rng);
+    let fm = placeRandom(N, effMines, zoneSet, rng);
+    if (!fm) fm = placeRandom(N, effMines, new Set([start]), rng);
     if (!fm) {
       res.error = '雷数超过可用格子数';
       res.ms = Date.now() - t0;
       return res;
     }
+    const candN = N <= 200 ? 16 : (N <= 400 ? 6 : 2);
+    const cSeen = new Int32Array(N), cStack = new Int32Array(N);
+    const targetFlood = Math.max(8, Math.min(36, N * 0.28));
+    let bestMine = fm, bestPen = Infinity, bestFlood = 0;
+    for (let c = 1; c < candN; c++) {
+      const m = placeRandom(N, effMines, zoneSet, rng) || placeRandom(N, effMines, new Set([start]), rng);
+      if (!m) break;
+      const a = computeAdj(m, nb);
+      const mark = c + 1;
+      const cnt = floodReach(a, start, nb, cSeen, cStack, mark);
+      const pen = floodRectPenalty(rows, cols, cSeen, mark) +
+        Math.abs(cnt - targetFlood) / targetFlood * 4;
+      if (pen < bestPen) { bestPen = pen; bestMine = m; bestFlood = cnt; }
+    }
+    fm = bestMine;
+    res.firstFlood = bestFlood || floodReach(computeAdj(fm, nb), start, nb, cSeen, cStack, candN + 2);
     res.ok = mode === 'classic';
     res.mine = fm;
-    res.mix = { single: mines, double: 0, triple: 0 };
-    res.mineCells = mines;
-    res.mines = mines;
+    res.mix = { single: effMines, double: 0, triple: 0 };
+    res.mineCells = effMines;
+    res.mines = effMines;
     res.ms = Date.now() - t0;
     return res;
   }
@@ -3791,8 +4769,11 @@
     analyzeVisible: analyzeVisible,
     analyzeProbabilities: analyzeProbabilities,
     createWinProbJob: createWinProbJob,
+    createSignedWinProbJob: createSignedWinProbJob,
+    enumerateSignedSolutions: enumerateSignedSolutions,
     placeRandom: placeRandom,
     buildZone: buildZone,
+    floodRectPenalty: floodRectPenalty,
     noGuessFeasible: noGuessFeasible,
     generateNoGuess: generateNoGuess,
     generateGuessHeavy: generateGuessHeavy,
@@ -3800,6 +4781,7 @@
     mixCells: mixCells,
     mixUnits: mixUnits,
     generateMultiMine: generateMultiMine,
+    generateSignedMine: generateSignedMine,
     generateBoard: generateBoard,
     verify: verify
   };

@@ -67,6 +67,7 @@
   var glassButtons = [];      // 已挂载玻璃按钮，便于动态重绘时释放失效实例
   var glassLabels = [];       // 已挂载玻璃标签（HUD / 胜率）
   var hudMultiState = null;   // 复雷胶囊上一次的可见状态，避免每次刷新都触发镜片重测
+  var hudSignedState = null;  // 正反雷胶囊上一次的可见状态
   var glassGlyphs = [];       // 按钮文字的跟随位移包装，切回默认主题时完整还原
 
   /* ---------------- 工具 ---------------- */
@@ -97,6 +98,24 @@
   }
   function mixText(m) {
     return '单' + m.single + ' 双' + m.double + ' 三' + m.triple;
+  }
+  /** 正反雷开局前按生成器同款公式预估正/反雷数，供难度列表与开始按钮分开显示 */
+  function expectedSigned(net, N) {
+    var n = Math.max(1, net | 0);
+    var negMax = Math.max(0, Math.floor((N - 1 - n) / 2));
+    var neg = Math.min(negMax, Math.max(1, Math.round(n * 0.28)));
+    var pos = n + neg;
+    if (pos + neg > N - 1 || neg < 1) return { pos: n, neg: 0 };
+    return { pos: pos, neg: neg };
+  }
+  function signedText(pos, neg) {
+    return '正' + pos + ' 反' + neg;
+  }
+  /** 对局中的雷数摘要：普通模式显示总雷数，复雷/正反雷分开显示 */
+  function mineSummary(g) {
+    if (g.multiMine) return mixText(g.mineMix);
+    if (g.signedMine) return signedText(g.posMines, g.negMines);
+    return g.mines + ' 雷';
   }
   // 手机竖屏下把横向大棋盘转为纵向，减少两侧留白
   function isPortraitPhone() {
@@ -129,6 +148,25 @@
     }
     if (s + d + t === 0 && cap >= 1) s = 1;
     return { single: s, double: d, triple: t };
+  }
+  /** 把自定义正/反雷数约束到棋盘容量：两者至少 1、正雷多于反雷（净值 ≥ 1）、合计不超可用格 */
+  function normalizeSigned(pos, neg, N) {
+    var cap = Math.min(MAX_MINES, N - 1);
+    var p = Math.max(2, parseInt(pos, 10) || 0);
+    var q = Math.max(1, parseInt(neg, 10) || 0);
+    if (cap < 3) return { pos: 2, neg: 1 };
+    q = Math.min(q, Math.max(1, Math.floor((cap - 1) / 2)));
+    p = Math.max(p, q + 1);
+    if (p + q > cap) p = cap - q;
+    return { pos: p, neg: q };
+  }
+  /** 两根滑块的可调上限，随另一根联动，避免调着调着突然跳变 */
+  function signedCaps(N, sg) {
+    var cap = Math.min(MAX_MINES, N - 1);
+    return {
+      posMax: Math.max(sg.pos, cap - sg.neg),
+      negMax: Math.max(sg.neg, Math.min(sg.pos - 1, cap - sg.pos))
+    };
   }
   /** 根据另外两档的当前值算出每根滑块还能加多少，避免调到一半突然“拉满单雷” */
   function mixCaps(N, mix) {
@@ -203,18 +241,20 @@
     '#btn-result-home', '#btn-result-rank', '#btn-result-new', '#btn-result-replay',
     '#btn-result-next', '#btn-result-settle',
     '#dialog-cancel', '#dialog-alt', '#dialog-ok', '#btn-formulas', '#formula-close', '#formula-ok',
+    '#btn-details', '#details-close', '#details-ok',
     '#btn-delete-cancel', '#btn-delete-confirm', '[data-delete]', '[data-clear]',
     '.dev-tool', '#dev-level-prev', '#dev-level-go', '#dev-level-next'
   ];
   var GLASS_TAB_SELECTORS = ['#skin-seg', '#theme-seg', '#speed-seg', '#mode-seg', '#stats-tabs'];
-  var GLASS_LABEL_SELECTORS = ['#hud-mines', '#hud-mix', '#hud-time', '#winrate'];
+  var GLASS_LABEL_SELECTORS = ['#hud-mines', '#hud-mix', '#hud-signed', '#hud-time', '#winrate'];
 
   /* schema 3 工作台配置按类型映射到本项目的真实实例（见 glass/project.json）。
    * 只覆盖工作台明确给出的属性，其余手感继续跟随项目默认。 */
   var GLASS_BUTTON_OPTIONS = { '#btn-start': { material: 0 } };
+  // 水晶材质（material:0）+ 原色还原（clarity:1），由组件库绘制滑块按钮镜片
   var GLASS_SEEK_OPTIONS = {
-    material: 0, reflection: 'soft', elasticity: 1,
-    stretch: 1, follow: 1, damping: 1, release: 1
+    material: 0, clarity: 1, reflection: 'soft', quality: 'standard',
+    elasticity: 1, stretch: 1, follow: 1, damping: 1, release: 1
   };
   var GLASS_FLIGHT_OPTIONS = { material: 0 };
 
@@ -273,7 +313,11 @@
     if (input) {
       if (input.checked !== on) input.checked = on;
       var h = Glass && Glass.get(input);
-      if (h) h.sync();
+      if (h) {
+        h.sync();
+        // 触屏滚动时主循环被冻结，这里补一次重绘，避免开关偶发停留在旧色
+        if (!document.documentElement.classList.contains('qg-scrolling')) h.refresh();
+      }
     }
   }
 
@@ -449,6 +493,7 @@
     glassButtons = [];
     glassLabels = [];
     hudMultiState = null;
+    hudSignedState = null;
     glassGlyphs = [];
     glassMounted = false;
     syncSwitches();
@@ -478,7 +523,11 @@
       var root = document.documentElement;
       if (!root.classList.contains('qg-scrolling')) root.classList.add('qg-scrolling');
       clearTimeout(timer);
-      timer = setTimeout(function () { root.classList.remove('qg-scrolling'); }, 140);
+      timer = setTimeout(function () {
+        root.classList.remove('qg-scrolling');
+        // 滚动期间冻结了镜片动画；恢复时补刷一次，避免刚切换的开关停在旧灰色
+        if (Glass && glassMounted) Glass.refresh();
+      }, 140);
     }, { capture: true, passive: true }); // 捕获 .m-scroll 等内部容器的滚动，且不阻塞滚动
   }
 
@@ -572,6 +621,24 @@
     }, 200);
   }
 
+  function openDetailsDialog() {
+    var d = $('details-dialog');
+    if (!d || !d.hidden) return;
+    d.hidden = false;
+    requestAnimationFrame(function () { d.classList.add('is-open'); });
+    refreshGlassIn(d);
+    setTimeout(function () { $('details-close').focus({ preventScroll: true }); }, 0);
+  }
+  function closeDetailsDialog() {
+    var d = $('details-dialog');
+    if (!d || d.hidden) return;
+    d.classList.remove('is-open');
+    setTimeout(function () {
+      d.hidden = true;
+      $('btn-details').focus({ preventScroll: true });
+    }, 200);
+  }
+
   /* ---------------- 底部面板 ---------------- */
   var sheetIds = ['sheet-stats', 'sheet-result', 'sheet-dev', 'sheet-settings', 'sheet-delete'];
   function openSheet(id) {
@@ -627,27 +694,41 @@
   }
 
   /* ---------------- 当前配置 ---------------- */
-  function currentConfig() {
-    if (settings.difficulty === 'custom') {
-      var c = settings.custom;
-      var N = c.rows * c.cols;
-      var mines = Math.max(1, Math.min(c.mines, N - 1));
-      // 经典模式以「雷数」为准；复雷模式才以三档雷格数量为准
-      var mix = settings.multiMine ? normalizeMix(c, N) : Solver.splitMineMix(mines);
-      var units = settings.multiMine ? Solver.mixUnits(mix) : mines;
-      var dim = orientedBoard(c.rows, c.cols);
+  function customConfig() {
+    var c = settings.custom;
+    var N = c.rows * c.cols;
+    var mines = Math.max(1, Math.min(c.mines, N - 1));
+    // 经典模式以「雷数」为准；复雷以三档雷格数量为准；正反雷可分别指定正/反雷
+    var mix = settings.multiMine ? normalizeMix(c, N) : Solver.splitMineMix(mines);
+    var units = settings.multiMine ? Solver.mixUnits(mix) : mines;
+    var dim = orientedBoard(c.rows, c.cols);
+    if (settings.signedMine && !settings.multiMine) {
+      var sg = normalizeSigned(c.posMines, c.negMines, N);
       return {
-        key: 'custom:' + c.rows + 'x' + c.cols + ':' + units,
-        label: '自定义', rows: dim.rows, cols: dim.cols, mines: units,
-        mix: mix, mineCells: settings.multiMine ? Solver.mixCells(mix) : mines,
+        key: 'custom:' + c.rows + 'x' + c.cols + ':' + sg.pos + 'p' + sg.neg + 'n',
+        label: '自定义', rows: dim.rows, cols: dim.cols,
+        mines: sg.pos - sg.neg, posMines: sg.pos, negMines: sg.neg,
+        mix: mix, mineCells: sg.pos + sg.neg,
         icon: ICON.sliders, cls: 'd-custom'
       };
     }
+    return {
+      key: 'custom:' + c.rows + 'x' + c.cols + ':' + units,
+      label: '自定义', rows: dim.rows, cols: dim.cols, mines: units,
+      mix: mix, mineCells: settings.multiMine ? Solver.mixCells(mix) : mines,
+      icon: ICON.sliders, cls: 'd-custom'
+    };
+  }
+
+  function currentConfig() {
+    if (settings.difficulty === 'custom') return customConfig();
     var p = presetByKey(settings.difficulty) || PRESETS[1];
     var pm = Solver.splitMineMix(p.mines);
     var dim = orientedBoard(p.rows, p.cols);
+    var ps = expectedSigned(p.mines, p.rows * p.cols);
     return {
       key: p.key, label: p.name, rows: dim.rows, cols: dim.cols, mines: p.mines,
+      posMines: ps.pos, negMines: ps.neg,
       mix: pm, mineCells: settings.multiMine ? Solver.mixCells(pm) : p.mines,
       icon: p.icon, cls: p.cls
     };
@@ -660,8 +741,9 @@
     PRESETS.forEach(function (p) {
       var b = Store.getBucket(p.key);
       var pm = Solver.splitMineMix(p.mines);
+      var ps = expectedSigned(p.mines, p.rows * p.cols);
       var meta = p.rows + '×' + p.cols + '<i class="sep">·</i>' +
-        (settings.multiMine ? mixText(pm) : p.mines + ' 雷');
+        (settings.multiMine ? mixText(pm) : (settings.signedMine ? signedText(ps.pos, ps.neg) : p.mines + ' 雷'));
       if (b.best) meta += '<i class="sep">·</i>最佳 ' + fmtTime(b.best);
       html += '<button class="m-item m-item--press' + (settings.difficulty === p.key ? ' is-selected' : '') +
         '" data-key="' + p.key + '" data-qg-tab aria-selected="' + (settings.difficulty === p.key ? 'true' : 'false') + '">' +
@@ -671,11 +753,10 @@
         '<span class="m-check">' + CHECK_SVG + '</span></button>';
     });
     var c = settings.custom;
-    var cmix = normalizeMix(c, c.rows * c.cols);
-    var cm = settings.multiMine ? Solver.mixUnits(cmix) : Math.max(1, Math.min(c.mines, c.rows * c.cols - 1));
-    var cb = Store.getBucket('custom:' + c.rows + 'x' + c.cols + ':' + cm);
+    var cfg = customConfig();
+    var cb = Store.getBucket(cfg.key);
     var cmeta = c.rows + '×' + c.cols + '<i class="sep">·</i>' +
-      (settings.multiMine ? mixText(cmix) : cm + ' 雷');
+      (settings.multiMine ? mixText(cfg.mix) : (settings.signedMine ? signedText(cfg.posMines, cfg.negMines) : cfg.mines + ' 雷'));
     if (cb.best) cmeta += '<i class="sep">·</i>最佳 ' + fmtTime(cb.best);
     html += '<button class="m-item m-item--press' + (settings.difficulty === 'custom' ? ' is-selected' : '') +
       '" data-key="custom" data-qg-tab aria-selected="' + (settings.difficulty === 'custom' ? 'true' : 'false') + '">' +
@@ -694,9 +775,10 @@
   function syncStartButton() {
     var cfg = currentConfig();
     var sub = cfg.label + ' · ' + cfg.rows + '×' + cfg.cols + ' · ' +
-      (settings.multiMine ? mixText(cfg.mix) : cfg.mines + ' 雷');
+      (settings.multiMine ? mixText(cfg.mix) : (settings.signedMine ? signedText(cfg.posMines, cfg.negMines) : cfg.mines + ' 雷'));
     if (settings.hellMode) sub += ' · 地狱';
     else if (settings.multiMine) sub += ' · 复雷';
+    else if (settings.signedMine) sub += ' · 正反雷';
     else if (settings.noGuess && Solver.noGuessFeasible(cfg.rows, cfg.cols, cfg.mines)) sub += ' · 无猜';
     else if (settings.guessMode) sub += ' · 纯猜';
     if (settings.zeroTolerance || settings.hellMode) sub += ' · 零容错';
@@ -732,6 +814,15 @@
       c.mines = Solver.mixUnits(mix);
       changed = true;
     }
+    // 正反雷自定义：保持正/反雷数量合法，并同步净值 mines
+    var sg = null;
+    if (settings.signedMine && !settings.multiMine) {
+      sg = normalizeSigned(c.posMines, c.negMines, N);
+      if (c.posMines !== sg.pos || c.negMines !== sg.neg) changed = true;
+      c.posMines = sg.pos; c.negMines = sg.neg;
+      if (c.mines !== sg.pos - sg.neg) { c.mines = sg.pos - sg.neg; changed = true; }
+      minesEl.value = c.mines;
+    }
     if (changed) Store.saveSettings(settings);
     var m1 = $('rng-mines1'), m2 = $('rng-mines2'), m3 = $('rng-mines3');
     var caps = mixCaps(N, mix);
@@ -745,6 +836,19 @@
     $('val-mines2').textContent = mix.double;
     $('val-mines3').textContent = mix.triple;
 
+    var posEl = $('rng-pos-mines'), negEl = $('rng-neg-mines');
+    if (sg && posEl && negEl) {
+      var sc = signedCaps(N, sg);
+      posEl.max = sc.posMax;
+      negEl.max = sc.negMax;
+      posEl.min = sg.neg + 1;
+      negEl.min = 1;
+      posEl.value = sg.pos;
+      negEl.value = sg.neg;
+      $('val-pos-mines').textContent = sg.pos;
+      $('val-neg-mines').textContent = sg.neg;
+    }
+
     $('val-rows').textContent = c.rows;
     $('val-cols').textContent = c.cols;
     $('val-mines').textContent = c.mines;
@@ -754,6 +858,10 @@
     if (settings.multiMine) {
       $('custom-hint').textContent = '共 ' + N + ' 格 · 雷格 ' + Solver.mixCells(mix) +
         ' 个 · 雷数合计 ' + units + '/' + MAX_MINES + ' · ' + mixText(mix);
+    } else if (settings.signedMine && sg) {
+      var sDensity = ((sg.pos + sg.neg) / N * 100).toFixed(1);
+      $('custom-hint').textContent = '共 ' + N + ' 格 · ' + signedText(sg.pos, sg.neg) +
+        ' · 净值 ' + (sg.pos - sg.neg) + ' · 雷格占比 ' + sDensity + '%';
     } else {
       var density = (c.mines / N * 100).toFixed(1);
       var feasible = Solver.noGuessFeasible(c.rows, c.cols, c.mines);
@@ -765,6 +873,7 @@
     updateRangeFill(colsEl);
     updateRangeFill(minesEl);
     updateRangeFill(m1); updateRangeFill(m2); updateRangeFill(m3);
+    if (sg) { updateRangeFill(posEl); updateRangeFill(negEl); }
     syncNoGuessUI();
   }
 
@@ -774,6 +883,7 @@
     { key: 'noGuess',   sub: 'noguess-sub',   normal: '优化布局，尽量让你不需要碰运气', label: '无猜' },
     { key: 'guessMode', sub: 'guessmode-sub', normal: '优化布局，让必须猜的格子更多，受虐狂可以开', label: '纯猜' },
     { key: 'multiMine', sub: 'multimine-sub', normal: '一格可藏 1～3 颗雷',           label: '复雷' },
+    { key: 'signedMine', sub: 'signedmine-sub', normal: '正雷 +1、反雷 −1；反雷可翻开封印，插旗即负', label: '正反雷' },
     { key: 'hellMode',  sub: 'hellmode-sub',  normal: '三色旗 · 零容错 · 20 秒速战，任意棋盘可用', label: '地狱' }
   ];
   var ZT_NORMAL = '旗子插错，所有雷立即爆炸';
@@ -851,6 +961,8 @@
       }
     }
 
+    var sg = $('play-guide-signed');
+    if (sg) sg.hidden = !(settings.signedMine && !settings.multiMine && !settings.hellMode);
     syncSwitches();
     syncStartButton();
   }
@@ -893,8 +1005,8 @@
     if (!s) { card.hidden = true; return; }
     var g = Game.fromSave(s);
     card.hidden = false;
-    $('continue-desc').textContent = (s.label || '自定义') + ' · ' + s.rows + '×' + s.cols + ' · ' + s.mines + ' 雷 · 用时 ' + fmtTime(s.elapsed || 0) +
-      (s.hellMode ? ' · 地狱' : (s.multiMine ? ' · 复雷' : (s.guessMode ? ' · 纯猜' : (s.noGuess ? ' · 无猜' : '')))) +
+    $('continue-desc').textContent = (s.label || '自定义') + ' · ' + s.rows + '×' + s.cols + ' · ' + mineSummary(g) + ' · 用时 ' + fmtTime(s.elapsed || 0) +
+      (s.hellMode ? ' · 地狱' : (s.multiMine ? ' · 复雷' : (s.signedMine ? ' · 正反雷' : (s.guessMode ? ' · 纯猜' : (s.noGuess ? ' · 无猜' : ''))))) +
       (s.zeroTolerance ? ' · 零容错' : '') + (s.speedMode ? ' · 速战' : '');
     $('continue-bar').style.width = Math.round(g.progress() * 100) + '%';
   }
@@ -915,10 +1027,10 @@
       if (type === 'tick' || type === 'countdown') {
         updateTime();
       } else if (type === 'generating') {
-        scheduleMask(g.multiMine ? '正在生成复雷布局…' : (g.noGuess ? '正在生成无猜布局…' : (g.guessMode ? '正在生成纯猜布局…' : '正在布雷…')));
+        scheduleMask(g.multiMine ? '正在生成复雷布局…' : (g.signedMine ? '正在生成正反雷布局…' : (g.noGuess ? '正在生成无猜布局…' : (g.guessMode ? '正在生成纯猜布局…' : '正在布雷…'))));
         updateHud();
       } else if (type === 'gen-progress') {
-        $('mask-text').textContent = (g.multiMine ? '正在生成复雷布局…' : (g.guessMode ? '正在生成纯猜布局…' : '正在生成无猜布局…')) +
+        $('mask-text').textContent = (g.multiMine ? '正在生成复雷布局…' : (g.signedMine ? '正在生成正反雷布局…' : (g.guessMode ? '正在生成纯猜布局…' : '正在生成无猜布局…'))) +
           '（已尝试 ' + data.attempts + ' 次）';
       } else if (type === 'generated') {
         hideMask();
@@ -947,12 +1059,12 @@
   function syncGameTitle() {
     if (!game) return;
     $('game-title').textContent = game.label;
-    $('game-sub').textContent = game.rows + '×' + game.cols + ' · ' +
-      (game.multiMine ? mixText(game.mineMix) : game.mines + ' 雷');
+    $('game-sub').textContent = game.rows + '×' + game.cols + ' · ' + mineSummary(game);
     var chip = $('game-chip');
-    chip.hidden = !(game.hellMode || game.noGuess || game.guessMode || game.multiMine);
-    chip.textContent = game.hellMode ? '地狱' : (game.multiMine ? '复雷' : (game.guessMode ? '纯猜' : '无猜'));
-    chip.classList.toggle('m-chip--accent', !!(game.guessMode || game.multiMine));
+    chip.hidden = !(game.hellMode || game.noGuess || game.guessMode || game.multiMine || game.signedMine);
+    chip.textContent = game.hellMode ? '地狱'
+      : (game.multiMine ? '复雷' : (game.signedMine ? '正反' : (game.guessMode ? '纯猜' : '无猜')));
+    chip.classList.toggle('m-chip--accent', !!(game.guessMode || game.multiMine || game.signedMine));
     chip.classList.toggle('m-chip--danger', !!game.hellMode);
     var extra = $('game-extra');
     var tags = [];
@@ -1025,25 +1137,52 @@
     var cls = 'cell';
     var text = '';
     var flagNum = '';
+    var sign = '';
     var lost = game.status === 'lost';
     var won = game.status === 'won';
 
-    // 开发者查看雷区：未翻开的雷格以醒目样式显示雷数，不触发胜负
+    var signed = !!game.signedMine;
+    // 开发者查看雷区：未翻开的雷格以醒目样式显示雷图标与 +/- 徽标，不触发胜负
     if (devShowMines && st !== Game.REVEALED && game.mine[i]) {
-      cls += ' is-dev-mine' + (game.multiMine || game.mine[i] > 1 ? ' is-multi-mine' : '');
-      if (game.multiMine || game.mine[i] > 1) text = String(game.mine[i]);
+      cls += ' is-dev-mine';
+      if (signed) {
+        cls += ' is-mine ' + (game.mine[i] < 0 ? ' is-anti-mine' : ' is-pos-mine');
+        sign = game.mine[i] < 0 ? '−' : '+';
+      } else if (game.multiMine || game.mine[i] > 1) {
+        cls += ' is-multi-mine';
+        text = String(game.mine[i]);
+      }
     } else if (st === Game.REVEALED) {
       cls += ' is-open';
       if (game.mine[i]) {
         cls += ' is-mine';
-        if (game.boomIndex === i || game.allBoom) cls += ' is-boom';
-        if (game.multiMine) { cls += ' is-multi-mine'; text = String(game.mine[i]); }
+        if (signed) {
+          var anti = game.mine[i] < 0;
+          // 正雷 / 反雷都显示雷图标，右下角分别标红 + / 蓝 −；反雷翻开即为封印
+          cls += anti ? ' is-anti-mine is-sealed' : ' is-pos-mine';
+          sign = anti ? '−' : '+';
+          if (!anti && (game.boomIndex === i || game.allBoom)) cls += ' is-boom';
+        } else {
+          if (game.boomIndex === i || game.allBoom) cls += ' is-boom';
+          if (game.multiMine) {
+            cls += ' is-multi-mine';
+            text = String(game.mine[i]);
+          }
+        }
       } else {
         var n = game.adj[i];
-        if (n > 0) {
+        if (n < 0) {
+          // 每个负数按绝对值独立配色，避免与正数数字撞色
+          cls += ' is-negative neg' + Math.min(8, -n);
+          text = String(n);
+        } else if (n > 0) {
           cls += ' n' + n;
           if (n >= 10) cls += ' is-bignum';
           text = String(n);
+        } else if (signed && game.hasAdjMine(i)) {
+          // 只有正雷与反雷抵消时才是真正的数字 0；周围无雷的空格保持空白
+          cls += ' is-zero';
+          text = '0';
         }
       }
     } else if (st === Game.FLAG) {
@@ -1060,12 +1199,21 @@
     } else if (lost && game.generated && game.mine[i]) {
       cls += ' is-mine';
       if (game.allBoom) cls += ' is-boom';
-      if (game.multiMine) { cls += ' is-multi-mine'; text = String(game.mine[i]); }
+      if (signed) {
+        var anti2 = game.mine[i] < 0;
+        cls += anti2 ? ' is-anti-mine is-sealed' : ' is-pos-mine';
+        sign = anti2 ? '−' : '+';
+      } else if (game.multiMine) {
+        cls += ' is-multi-mine';
+        text = String(game.mine[i]);
+      }
     }
 
     if (el.className !== cls) el.className = cls;
     if (flagNum) el.dataset.flag = flagNum;
     else if (el.dataset.flag) delete el.dataset.flag;
+    if (sign) el.dataset.sign = sign;
+    else if (el.dataset.sign) delete el.dataset.sign;
     if (el.textContent !== text) el.textContent = text;
   }
 
@@ -1150,7 +1298,7 @@
         st = j.job.run(3);
       } while (st.samples < j.target && Date.now() - t0 < 8);
       if (!wrJob || wrJob !== j || wrToken !== j.token) return;
-      setWinRate(wrDisplayRate(st), j.guessN, j.mineLeftN);
+      setWinRate(wrDisplayRate(st), j.guessN, j.mineLeftN, j.desc);
       var elapsed = Date.now() - j.start;
       if (st.samples < j.target && elapsed < WR_ASYNC_BUDGET) scheduleWinRateStep();
       else wrJob = null;
@@ -1162,9 +1310,66 @@
     var box = $('winrate');
     if (box && box.hidden) { cancelWinRateJob(); return; } // 关闭显示时不做全盘统计
 
-    if (!game.generated) { cancelWinRateJob(); setWinRate(1, 0, 0, '首击安全 · ' + game.mines + ' 雷'); return; }
+    if (!game.generated) { cancelWinRateJob(); setWinRate(1, 0, 0, '首击安全 · ' + mineSummary(game)); return; }
     if (game.status === 'won') { cancelWinRateJob(); setWinRate(1, 0, 0, '本局已获胜'); return; }
     if (game.status === 'lost') { cancelWinRateJob(); setWinRate(0, 0, 0, '本局已结束'); return; }
+
+    // 正反雷：三值约束传播 + 均匀后验采样，估算「先推理、受阻猜最小正雷风险」的通关概率
+    if (game.signedMine) {
+      var sBufs = solverBuffers(game.N);
+      var sState = sBufs.state, sAdj = sBufs.adj;
+      sState.fill(0);
+      sAdj.fill(-1);
+      var sm = game.remainingSigned();
+      for (var si = 0; si < game.N; si++) {
+        if (game.cells[si] === Game.REVEALED) {
+          sState[si] = game.mine[si] < 0 ? 3 : 1; // 3 = 已封印反雷
+          sAdj[si] = game.adj[si];
+        } else if (validFlagAt(si)) {
+          sState[si] = 2; // 有效旗必为正雷
+        }
+      }
+      var sUnknown = 0;
+      for (var sj = 0; sj < game.N; sj++) if (sState[sj] === 0) sUnknown++;
+      var sMineLeft = sm.pos + sm.neg;
+      var sDesc = '正反雷 · 未知 ' + sUnknown + ' 格 · ' + signedText(sm.pos, sm.neg);
+      cancelWinRateJob();
+      if (sUnknown === 0 || sm.pos === 0) {
+        setWinRate(1, sUnknown, sMineLeft, sDesc);
+        return;
+      }
+      var sJob = null;
+      try {
+        sJob = Solver.createSignedWinProbJob({
+          rows: game.rows, cols: game.cols, state: sState, adj: sAdj,
+          posMines: sm.pos, negMines: sm.neg, nb: game.nb,
+          seed: visibleWinSeed(sState, sAdj, game.N, sMineLeft)
+        });
+      } catch (e) {
+        sJob = null;
+      }
+      if (!sJob || !sJob.ok) {
+        // 复杂局面不可估算时退回避开正雷的保守比例，不虚报 100%
+        var sSafe = Math.max(0, sUnknown - Math.max(0, sm.pos));
+        setWinRate(sUnknown > 0 ? sSafe / sUnknown : 1, sUnknown, sMineLeft, sDesc);
+        return;
+      }
+      if (sJob.trivial) { setWinRate(1, sUnknown, sMineLeft, sDesc); return; }
+      var sEntry = {
+        token: wrToken, game: game, job: sJob, desc: sDesc,
+        guessN: sUnknown, mineLeftN: sMineLeft,
+        target: 48, start: Date.now() // 正反雷单局模拟更重，目标样本数减半
+      };
+      wrJob = sEntry;
+      var stS, tS = Date.now();
+      do {
+        stS = sJob.run(1);
+      } while (stS.samples < 24 && Date.now() - tS < WR_SYNC_MS);
+      setWinRate(wrDisplayRate(stS), sUnknown, sMineLeft, sDesc);
+      if (stS.samples < WR_TARGET) scheduleWinRateStep();
+      else wrJob = null;
+      return;
+    }
 
     var bufs = solverBuffers(game.N);
     var state = bufs.state, adj = bufs.adj;
@@ -1267,6 +1472,7 @@
   /** 自动插旗：仅标记当前可见约束下逻辑必然的雷，不猜雷 */
   function applyAutoFlag() {
     if (!settings.autoFlag || !game || !game.generated || game.isOver()) return;
+    if (game.signedMine) return; // 正负约束非单调，经典推理不适用，避免误插反雷判负
     var bufs = solverBuffers(game.N);
     var state = bufs.state, adj = bufs.adj;
     state.fill(0);
@@ -1343,13 +1549,20 @@
     syncGameActionUI();
     updateWinRate();
     var multi = !!game.multiMine;
-    $('hud-mines').hidden = multi;
+    var signed = !!game.signedMine;
+    $('hud-mines').hidden = multi || signed;
     $('hud-mix').hidden = !multi;
-    // 复雷胶囊从 hidden 变为可见后需要重新测量镜片尺寸
+    $('hud-signed').hidden = !signed;
+    // 复雷 / 正反雷胶囊从 hidden 变为可见后需要重新测量镜片尺寸
     if (glassMounted && multi !== hudMultiState) {
       hudMultiState = multi;
       var mixGlass = Glass.get($('hud-mix'));
       if (mixGlass && multi) mixGlass.refresh();
+    }
+    if (glassMounted && signed !== hudSignedState) {
+      hudSignedState = signed;
+      var signedGlass = Glass.get($('hud-signed'));
+      if (signedGlass && signed) signedGlass.refresh();
     }
     var left = game.remainingMines();
     $('mines-left').textContent = left;
@@ -1359,6 +1572,11 @@
       $('mix-single').textContent = m.single;
       $('mix-double').textContent = m.double;
       $('mix-triple').textContent = m.triple;
+    }
+    if (signed) {
+      var sm = game.remainingSigned();
+      $('signed-pos').textContent = sm.pos;
+      $('signed-neg').textContent = sm.neg;
     }
     var face = $('btn-face-emoji') || $('btn-face');
     if (game.hellMode) {
@@ -1412,15 +1630,19 @@
       Solver.noGuessFeasible(cfg.rows, cfg.cols, cfg.mines);
     var g = new Game({
       rows: cfg.rows, cols: cfg.cols, mines: cfg.mines,
-      key: cfg.key, label: cfg.label, noGuess: noGuess,
-      guessMode: settings.guessMode && !noGuess && !settings.multiMine && !settings.hellMode,
+      key: cfg.key, label: cfg.label,
+      noGuess: noGuess && !settings.signedMine,
+      guessMode: settings.guessMode && !noGuess && !settings.multiMine && !settings.hellMode && !settings.signedMine,
       multiMine: !!settings.multiMine,
+      signedMine: !!settings.signedMine,
       hellMode: !!settings.hellMode,
       flagStyles: !!settings.multiMine || !!settings.hellMode,
       zeroTolerance: !!settings.zeroTolerance,
       speedMode: !!settings.speedMode,
       speedSeconds: settings.speedSeconds,
       mineMix: cfg.mix,
+      posMines: cfg.posMines || 0,
+      negMines: cfg.negMines || 0,
       allowQuestion: settings.marks
     });
     return g;
@@ -1509,6 +1731,16 @@
       cfg.mix = mix;
       cfg.mines = Solver.mixUnits(mix);
       cfg.mineCells = Solver.mixCells(mix);
+    } else if (settings.signedMine) {
+      // 按起始正/反雷比例随关卡等比增长，保持正雷多于反雷
+      var bsg = b.posMines && b.negMines ? { pos: b.posMines, neg: b.negMines } : expectedSigned(b.mines, N);
+      var ratio = cells / Math.max(1, bsg.pos + bsg.neg);
+      var sg = normalizeSigned(Math.round(bsg.pos * ratio), Math.round(bsg.neg * ratio), N);
+      cfg.posMines = sg.pos;
+      cfg.negMines = sg.neg;
+      cfg.mines = sg.pos - sg.neg;
+      cfg.mineCells = sg.pos + sg.neg;
+      cfg.mix = Solver.splitMineMix(cfg.mines);
     } else {
       cfg.mines = cells;
       cfg.mineCells = cells;
@@ -1591,8 +1823,8 @@
     if (game && game.generated) return { rows: game.rows, cols: game.cols, mine: game.mine };
     var s = Store.loadSave();
     if (s && s.generated && typeof s.mine === 'string' && s.mine.length === s.rows * s.cols) {
-      var arr = new Uint8Array(s.mine.length);
-      for (var i = 0; i < arr.length; i++) arr[i] = +s.mine[i];
+      var arr = new Int8Array(s.mine.length);
+      for (var i = 0; i < arr.length; i++) arr[i] = s.v >= 4 ? s.mine.charCodeAt(i) - 49 : +s.mine[i];
       return { rows: s.rows, cols: s.cols, mine: arr };
     }
     return lastBoard;
@@ -1606,7 +1838,7 @@
       var cells = 0, multi = false;
       for (var i = 0; i < src.mine.length; i++) {
         if (src.mine[i]) cells++;
-        if (src.mine[i] > 1) multi = true;
+        if (src.mine[i] > 1 || src.mine[i] < 0) multi = true;
       }
       MineFile.download(text, MineFile.filename(src.rows, src.cols, cells, multi));
       toast('已保存雷区文件（.mf）');
@@ -1616,11 +1848,13 @@
   }
 
   function startImportedGame(data) {
-    var multi = data.mix.double > 0 || data.mix.triple > 0;
+    var signed = Array.prototype.some.call(data.mine, function (v) { return v < 0; });
+    var multi = !signed && (data.mix.double > 0 || data.mix.triple > 0);
     settings.noGuess = false;
     settings.guessMode = false;
     settings.hellMode = false;
     settings.multiMine = multi;
+    settings.signedMine = signed;
     if (multi) settings.zeroTolerance = false;
     Store.saveSettings(settings);
     syncNoGuessUI();
@@ -1631,7 +1865,7 @@
     var g = new Game({
       rows: data.rows, cols: data.cols, mines: data.mines,
       key: 'imported', label: '导入雷区', noGuess: false, guessMode: false,
-      multiMine: multi, hellMode: false, flagStyles: multi,
+      multiMine: multi, signedMine: signed, hellMode: false, flagStyles: multi,
       zeroTolerance: multi ? false : !!settings.zeroTolerance,
       speedMode: !!settings.speedMode, speedSeconds: settings.speedSeconds,
       mineMix: data.mix, allowQuestion: settings.marks
@@ -1779,7 +2013,7 @@
     var res = Store.recordResult({
       key: game.key, win: true, timeMs: Math.round(game.elapsed), level: level,
       rankRecord: level === 0,
-      noGuess: game.noGuess, guessMode: game.guessMode, multiMine: game.multiMine,
+      noGuess: game.noGuess, guessMode: game.guessMode, multiMine: game.multiMine, signedMine: game.signedMine,
       zeroTolerance: game.zeroTolerance, speedMode: game.speedMode, hellMode: game.hellMode
     });
     if (level && challengeRunId) {
@@ -1806,7 +2040,12 @@
     updateHud();
     // 逐个爆炸：按索引顺序错开动画，总时长控制在 900ms 内
     var mineIdx = [];
-    for (var m = 0; m < g.N; m++) if (g.mine[m]) mineIdx.push(m);
+    for (var m = 0; m < g.N; m++) {
+      if (!g.mine[m]) continue;
+      // 正反雷中已封印的反雷不参与爆炸动画
+      if (g.signedMine && g.mine[m] < 0 && g.cells[m] === Game.REVEALED) continue;
+      mineIdx.push(m);
+    }
     var step = mineIdx.length ? Math.min(45, Math.floor(820 / mineIdx.length)) : 0;
     for (var b = 0; b < mineIdx.length; b++) {
       var el = cellEls[mineIdx[b]];
@@ -1824,7 +2063,7 @@
     if (inChallenge) saveChallengeMeta();
     Store.recordResult({
       key: game.key, win: false, timeMs: Math.round(game.elapsed), level: level,
-      noGuess: game.noGuess, guessMode: game.guessMode, multiMine: game.multiMine,
+      noGuess: game.noGuess, guessMode: game.guessMode, multiMine: game.multiMine, signedMine: game.signedMine,
       zeroTolerance: game.zeroTolerance, speedMode: game.speedMode, hellMode: game.hellMode
     });
     Store.clearSave();
@@ -1859,6 +2098,9 @@
     }
     if (game.hellMode) {
       chips += '<span class="m-chip m-chip--danger">地狱模式</span>';
+    } else if (game.signedMine) {
+      chips += '<span class="m-chip m-chip--accent">正反雷</span>';
+      chips += '<span class="m-chip">' + signedText(game.posMines, game.negMines) + '</span>';
     } else if (game.multiMine) {
       chips += '<span class="m-chip m-chip--accent">复雷模式</span>';
       chips += '<span class="m-chip">' + mixText(game.mineMix) + '</span>';
@@ -1877,7 +2119,7 @@
     box.innerHTML =
       '<div class="result__icon">' + (game.hellMode ? (win ? '👿' : '👹') : (win ? '🎉' : '💥')) + '</div>' +
       '<h2>' + (win ? '恭喜，您赢了' : '哦不，您输了，下次走运') + '</h2>' +
-      '<p>' + esc(game.label) + ' · ' + game.rows + '×' + game.cols + ' · ' + game.mines + ' 雷</p>' +
+      '<p>' + esc(game.label) + ' · ' + game.rows + '×' + game.cols + ' · ' + mineSummary(game) + '</p>' +
       '<div class="result__time">' + (win ? fmtTimePrecise(game.elapsed) : fmtTime(game.elapsed)) + '</div>' +
       '<div class="result__chips">' + chips + '</div>' +
       '<div class="result__stats">' +
@@ -1997,6 +2239,18 @@
       applyAutoFlag();
       updateHud();
       autosave();
+    } else if (r.type === 'seal') {
+      // 反雷翻开：显示封印图标并播放封印动画，不判负
+      renderCell(r.index);
+      var sealEl = cellEls[r.index];
+      if (sealEl) {
+        sealEl.classList.remove('is-sealing');
+        void sealEl.offsetWidth;
+        sealEl.classList.add('is-sealing');
+      }
+      Sound.play('seal');
+      updateHud();
+      autosave();
     } else if (r.type === 'blocked' || r.type === 'chord-fail') {
       Sound.play('error');
       var el = cellEls[r.index];
@@ -2093,8 +2347,9 @@
       btns[i].classList.toggle('is-on', on);
       btns[i].setAttribute('aria-selected', on ? 'true' : 'false');
     }
-    if ($('classic-mines')) $('classic-mines').hidden = !!settings.multiMine;
+    if ($('classic-mines')) $('classic-mines').hidden = !!settings.multiMine || !!settings.signedMine;
     if ($('multi-mines')) $('multi-mines').hidden = !settings.multiMine;
+    if ($('signed-mines')) $('signed-mines').hidden = !settings.signedMine;
     var opts = $('speed-opts');
     if (opts) opts.hidden = !settings.speedMode && !settings.hellMode;
     var secs = settings.hellMode ? 20 : settings.speedSeconds;
@@ -2255,16 +2510,20 @@
   /* ---------------- 新手引导 ---------------- */
   function showGuide() {
     var multi = !!settings.multiMine;
+    var signed = !!settings.signedMine;
     var desc = $('guide-num-desc');
     if (desc) {
-      desc.innerHTML = '<b>轻点</b>翻开，数字 = 周围 8 格雷数之和';
+      desc.innerHTML = signed
+        ? '<b>轻点</b>翻开，数字 = 周围正雷与反雷（−1）之和；空格不显示 0'
+        : '<b>轻点</b>翻开，数字 = 周围 8 格雷数之和';
     }
     var chord = $('guide-chord-desc');
     if (chord) {
-      chord.innerHTML = '<b>点数字</b>自动展开周围';
+      chord.innerHTML = signed ? '<b>点数字</b>暂不自动展开（正反雷）' : '<b>点数字</b>自动展开周围';
     }
     var items = {
       'guide-multi-item': multi,
+      'guide-signed-item': signed,
       'guide-flag-item': multi || !!settings.hellMode,
       'guide-zero-item': !!settings.zeroTolerance || !!settings.hellMode,
       'guide-speed-item': !!settings.speedMode || !!settings.hellMode,
@@ -2313,7 +2572,7 @@
           '<span class="rank__no' + (idx < 3 ? ' is-' + (idx + 1) : '') + '">' + (idx + 1) + '</span>' +
           '<span class="rank__time">' + fmtTimePrecise(r.t) + '</span>' +
           '<span class="rank__meta">' +
-            (r.hm ? '<span class="m-chip m-chip--danger">地狱</span>' : (r.mm ? '<span class="m-chip m-chip--accent">复雷</span>' : (r.gm ? '<span class="m-chip m-chip--accent">纯猜</span>' : (r.ng ? '<span class="m-chip m-chip--success">无猜</span>' : '')))) +
+            (r.hm ? '<span class="m-chip m-chip--danger">地狱</span>' : (r.mm ? '<span class="m-chip m-chip--accent">复雷</span>' : (r.sm ? '<span class="m-chip m-chip--accent">正反</span>' : (r.gm ? '<span class="m-chip m-chip--accent">纯猜</span>' : (r.ng ? '<span class="m-chip m-chip--success">无猜</span>' : ''))))) +
             (!r.hm && r.zt ? '<span class="m-chip m-chip--xs">零容错</span>' : '') +
             (!r.hm && r.sp ? '<span class="m-chip m-chip--xs">速战</span>' : '') +
             (r.lv ? '<span class="m-chip m-chip--xs">第 ' + r.lv + ' 关</span>' : '') +
@@ -2441,7 +2700,10 @@
           var parts = k.split(':');
           var size = parts[1] || '';
           var m = parseInt(parts[2], 10) || 0;
-          out += '<div class="custom-group">' + bucketHTML(k, esc(size.replace('x', '×')) + ' · ' + m + ' 雷') + '</div>';
+          var sm = /^(\d+)p(\d+)n$/.exec(parts[2] || '');
+          var title = esc(size.replace('x', '×')) + ' · ' +
+            (sm ? signedText(+sm[1], +sm[2]) : (m + ' 雷'));
+          out += '<div class="custom-group">' + bucketHTML(k, title) + '</div>';
         });
         bodyHTML = out;
       }
@@ -2494,19 +2756,27 @@
     // 首页：自定义滑块
     function onRange() {
       settings.difficulty = 'custom';
-      settings.custom = {
-        rows: parseInt($('rng-rows').value, 10) || 12,
-        cols: parseInt($('rng-cols').value, 10) || 12,
-        mines: parseInt($('rng-mines').value, 10) || 1,
-        single: parseInt($('rng-mines1').value, 10) || 0,
-        double: parseInt($('rng-mines2').value, 10) || 0,
-        triple: parseInt($('rng-mines3').value, 10) || 0
-      };
+      var c = settings.custom;
+      c.rows = parseInt($('rng-rows').value, 10) || 12;
+      c.cols = parseInt($('rng-cols').value, 10) || 12;
+      if (settings.signedMine && !settings.multiMine) {
+        var sg = normalizeSigned($('rng-pos-mines').value, $('rng-neg-mines').value, c.rows * c.cols);
+        c.posMines = sg.pos;
+        c.negMines = sg.neg;
+        c.mines = sg.pos - sg.neg;
+      } else if (settings.multiMine) {
+        c.single = parseInt($('rng-mines1').value, 10) || 0;
+        c.double = parseInt($('rng-mines2').value, 10) || 0;
+        c.triple = parseInt($('rng-mines3').value, 10) || 0;
+      } else {
+        c.mines = parseInt($('rng-mines').value, 10) || 1;
+      }
       Store.saveSettings(settings);
       syncCustomUI();
       renderDifficultyList();
     }
-    ['rng-rows', 'rng-cols', 'rng-mines', 'rng-mines1', 'rng-mines2', 'rng-mines3'].forEach(function (id) {
+    ['rng-rows', 'rng-cols', 'rng-mines', 'rng-mines1', 'rng-mines2', 'rng-mines3',
+      'rng-pos-mines', 'rng-neg-mines'].forEach(function (id) {
       $(id).addEventListener('input', onRange);
     });
 
@@ -2527,7 +2797,7 @@
       syncSwitches();
       if (k === 'showWinRate') updateWinRate();
       if (k === 'marks' && game) game.allowQuestion = settings.marks;
-      if (k === 'noGuess' || k === 'guessMode' || k === 'multiMine' || k === 'hellMode' || k === 'zeroTolerance') {
+      if (k === 'noGuess' || k === 'guessMode' || k === 'multiMine' || k === 'signedMine' || k === 'hellMode' || k === 'zeroTolerance') {
         syncNoGuessUI(); syncCustomUI(); renderDifficultyList();
       }
       if (k === 'speedMode' || k === 'zeroTolerance') syncStartButton();
@@ -2753,10 +3023,17 @@
     $('formula-dialog').addEventListener('click', function (e) {
       if (e.target === $('formula-dialog')) closeFormulaDialog();
     });
+    $('btn-details').addEventListener('click', function () { Sound.play('tap'); openDetailsDialog(); });
+    $('details-close').addEventListener('click', closeDetailsDialog);
+    $('details-ok').addEventListener('click', closeDetailsDialog);
+    $('details-dialog').addEventListener('click', function (e) {
+      if (e.target === $('details-dialog')) closeDetailsDialog();
+    });
 
     // 键盘
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
+        if (!$('details-dialog').hidden) { closeDetailsDialog(); return; }
         if (!$('formula-dialog').hidden) { closeFormulaDialog(); return; }
         if (!$('dialog').hidden) { closeDialog(false); return; }
         if (!$('guide').hidden) { hideGuide(); return; }

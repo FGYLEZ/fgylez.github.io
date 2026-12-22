@@ -50,7 +50,7 @@
         "groups": {},
         "items": {
           "play": { "type": "button", "style": { "material": 0 } },
-          "seek": { "type": "slider", "style": { "material": 0, "reflection": "soft", "elasticity": 1, "stretch": 1, "follow": 1, "damping": 1, "release": 1 } }
+          "seek": { "type": "slider", "style": { "material": 0, "clarity": 1, "reflection": "soft", "quality": "standard", "elasticity": 1, "stretch": 1, "follow": 1, "damping": 1, "release": 1 } }
         }
       },
       "game": {

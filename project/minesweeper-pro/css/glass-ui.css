@@ -18,6 +18,11 @@ html[data-skin="glass"] {
   --g-crystal-edge: color-mix(in srgb, var(--g-crystal-tone) 36%, transparent);
   --g-crystal-edge-soft: color-mix(in srgb, var(--g-crystal-tone) 14%, transparent);
   --g-highlight: color-mix(in srgb, #fff 46%, transparent);
+  /* 统一磨砂材质：所有玻璃组件共用同一组模糊 / 饱和度 / 描边 / 色深 */
+  --g-blur: 8px;
+  --g-saturate: 140%;
+  --g-frost: blur(var(--g-blur)) saturate(var(--g-saturate));
+  --g-fill: var(--g-panel-strong);
   --cell-border: color-mix(in srgb, var(--g-crystal-tone) 18%, transparent);
   --cell-hi: color-mix(in srgb, #fff 34%, transparent);
   --g-shadow: 0 10px 34px color-mix(in srgb, var(--m-text) 12%, transparent);
@@ -91,8 +96,8 @@ html[data-skin="glass"] .app {
 html[data-skin="glass"] .m-topbar,
 html[data-skin="glass"] .m-bottombar {
   background: transparent;
-  -webkit-backdrop-filter: blur(9px);
-  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(var(--g-blur));
+  backdrop-filter: blur(var(--g-blur));
 }
 
 html[data-skin="glass"] .m-sheet,
@@ -114,8 +119,8 @@ html[data-skin="glass"] .m-toast {
   background: var(--g-panel);
   border: 1px solid var(--g-stroke);
   box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow);
-  -webkit-backdrop-filter: blur(10px) saturate(135%);
-  backdrop-filter: blur(10px) saturate(135%);
+  -webkit-backdrop-filter: var(--g-frost);
+  backdrop-filter: var(--g-frost);
 }
 
 /* 深色主题原 toast 是浅底深字，玻璃底为深底时必须同步改为亮字 */
@@ -130,19 +135,19 @@ html[data-skin="glass"] .guide__box,
 html[data-skin="glass"] .board-mask__box,
 html[data-skin="glass"] .drop-overlay__box,
 html[data-skin="glass"] .board {
-  background: var(--g-panel-strong);
+  background: var(--g-fill);
 }
 
 html[data-skin="glass"] .m-scrim {
   background: color-mix(in srgb, var(--m-bg) 44%, transparent);
-  -webkit-backdrop-filter: blur(10px) saturate(115%);
-  backdrop-filter: blur(10px) saturate(115%);
+  -webkit-backdrop-filter: var(--g-frost);
+  backdrop-filter: var(--g-frost);
 }
 
 html[data-skin="glass"] .m-dialog {
   background: color-mix(in srgb, var(--m-bg) 40%, transparent);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(var(--g-blur));
+  backdrop-filter: blur(var(--g-blur));
 }
 
 /* ---------------- 卡片与列表 ---------------- */
@@ -208,8 +213,8 @@ html[data-skin="glass"] .appearance-card {
   background: var(--g-panel);
   border: 1px solid var(--g-stroke);
   box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow);
-  -webkit-backdrop-filter: blur(10px) saturate(135%);
-  backdrop-filter: blur(10px) saturate(135%);
+  -webkit-backdrop-filter: var(--g-frost);
+  backdrop-filter: var(--g-frost);
 }
 
 html[data-skin="glass"] .appearance-frame {
@@ -249,11 +254,11 @@ html[data-skin="glass"] .qg-host.qg-tabs:active {
 }
 
 html[data-skin="glass"] .qg-host.qg-button > .qg-lens.qg-button {
-  background: var(--g-panel-strong) !important;
+  background: var(--g-fill) !important;
   border: 1px solid var(--g-stroke);
   box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow) !important;
-  -webkit-backdrop-filter: blur(8px) saturate(140%) !important;
-  backdrop-filter: blur(8px) saturate(140%) !important;
+  -webkit-backdrop-filter: var(--g-frost) !important;
+  backdrop-filter: var(--g-frost) !important;
 }
 
 html[data-skin="glass"] .qg-host.qg-button.m-btn--primary > .qg-lens.qg-button {
@@ -279,21 +284,21 @@ html[data-skin="glass"] .qg-host.qg-button.hud__face {
   --qg-radius: 50%;
 }
 
-/* 顶栏文字按钮：保留可拖动的青音镜片，但镜片只画边框高光，不填充玻璃 */
+/* 顶栏文字按钮：与其余按钮共用同一套磨砂材质，保留可拖动的青音镜片 */
 html[data-skin="glass"] .m-textbtn {
   background: transparent !important;
   box-shadow: none !important;
   border: 0;
-  color: var(--m-text-2);
+  color: var(--m-text);
   transform: none;
 }
 
 html[data-skin="glass"] .qg-host.qg-button.m-textbtn > .qg-lens.qg-button {
-  background: transparent !important;
+  background: var(--g-fill) !important;
   border: 1px solid var(--g-stroke);
-  box-shadow: 0 0 14px color-mix(in srgb, var(--m-primary) 12%, transparent) !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+  box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow) !important;
+  -webkit-backdrop-filter: var(--g-frost) !important;
+  backdrop-filter: var(--g-frost) !important;
 }
 
 html[data-skin="glass"] .m-textbtn:active,
@@ -367,8 +372,8 @@ html[data-skin="glass"] .qg-host.qg-label > .qg-lens.qg-label {
     var(--g-panel);
   border: 1px solid var(--g-stroke);
   box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow);
-  -webkit-backdrop-filter: blur(10px) saturate(135%);
-  backdrop-filter: blur(10px) saturate(135%);
+  -webkit-backdrop-filter: var(--g-frost);
+  backdrop-filter: var(--g-frost);
 }
 
 html[data-skin="glass"] .qg-host.qg-label.hud__capsule { --qg-radius: var(--m-r-lg); }
@@ -613,7 +618,8 @@ html[data-skin="glass"] .hud__capsule.is-urgent {
   box-shadow: 0 0 0 2px var(--m-danger), var(--g-shadow);
 }
 
-html[data-skin="glass"] .hud__mix-item + .hud__mix-item {
+html[data-skin="glass"] .hud__mix-item + .hud__mix-item,
+html[data-skin="glass"] .hud__signed-item + .hud__signed-item {
   border-color: var(--g-stroke);
 }
 
@@ -633,11 +639,11 @@ html[data-skin="glass"] .qg-host.qg-surface.board {
 }
 
 html[data-skin="glass"] .qg-host.qg-surface.board > .qg-lens.qg-panel {
-  background: var(--g-panel-strong);
+  background: var(--g-fill);
   border: 1px solid var(--g-stroke);
   box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow);
-  -webkit-backdrop-filter: blur(10px) saturate(135%);
-  backdrop-filter: blur(10px) saturate(135%);
+  -webkit-backdrop-filter: var(--g-frost);
+  backdrop-filter: var(--g-frost);
 }
 
 /* 棋盘外缘不要用高亮水晶色：改成低调的深色玻璃描边，避免突兀白边。 */

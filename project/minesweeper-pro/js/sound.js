@@ -83,6 +83,11 @@
     flag: function () { tone(880, 0.06, 'square', 0.07); tone(1180, 0.08, 'square', 0.06, 0.05); },
     unflag: function () { tone(700, 0.06, 'square', 0.06); tone(500, 0.07, 'square', 0.05, 0.05); },
     question: function () { tone(600, 0.08, 'sine', 0.12, 0, 760); },
+    seal: function () {
+      tone(920, 0.14, 'sine', 0.13, 0, 620);
+      tone(620, 0.2, 'triangle', 0.11, 0.07, 380);
+      tone(1180, 0.16, 'sine', 0.06, 0.12);
+    },
     error: function () { tone(200, 0.09, 'sawtooth', 0.07); },
     boom: function () { noise(0.55, 0.55, 0, 1200); tone(120, 0.45, 'sawtooth', 0.25, 0, 40); },
     win: function () {

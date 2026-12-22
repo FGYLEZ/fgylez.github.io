@@ -17,12 +17,13 @@
     this.mines = opts.mines;
     this.key = opts.key || 'custom';
     this.label = opts.label || '自定义';
-    // 地狱模式与其它布局玩法互斥；同时传入时自动关闭无猜 / 纯猜 / 复雷
+    // 地狱模式与其它布局玩法互斥；同时传入时自动关闭无猜 / 纯猜 / 复雷 / 正反雷
     this.hellMode = !!opts.hellMode;
     this.multiMine = !this.hellMode && !!opts.multiMine;
-    // 其余布局玩法互斥：复雷 > 纯猜 > 无猜
-    this.guessMode = !this.hellMode && !!opts.guessMode && !this.multiMine;
-    this.noGuess = !this.hellMode && !!opts.noGuess && !this.guessMode && !this.multiMine;
+    // 正反雷与复雷、地狱互斥；优先级：复雷 > 正反雷 > 纯猜 > 无猜
+    this.signedMine = !this.hellMode && !this.multiMine && !!opts.signedMine;
+    this.guessMode = !this.hellMode && !!opts.guessMode && !this.multiMine && !this.signedMine;
+    this.noGuess = !this.hellMode && !!opts.noGuess && !this.guessMode && !this.multiMine && !this.signedMine;
     this.allowQuestion = opts.allowQuestion !== false;
 
     // 地狱模式：强制三色旗、插旗 0 容错、20 秒速战，与棋盘尺寸和难度无关
@@ -34,13 +35,27 @@
 
     // 复雷模式：一格最多 3 雷；mines 仍是雷的总颗数，mineMix 记录三档雷格数量
     this.mineMix = opts.mineMix || Solver.splitMineMix(this.mines);
-    // 经典模式一格一雷，雷格数 = 雷颗数；只有复雷模式才需要单独统计雷格数
+    // 经典模式一格一雷，雷格数 = 雷颗数；复雷/正反雷需单独统计
     this.mineCells = this.multiMine ? Solver.mixCells(this.mineMix) : this.mines;
-
+    // 正反雷：正雷 +1、反雷 -1；mines 为净值（正雷数 - 反雷数）
+    // 未首击时按与生成器一致的公式预估正/反雷数，让 HUD 一开始就能分开显示
     var N = this.rows * this.cols;
     this.N = N;
-    this.mine = new Uint8Array(N);
-    this.adj = new Uint8Array(N);
+    this.posMines = opts.posMines || 0;
+    this.negMines = opts.negMines || 0;
+    if (this.signedMine && !this.posMines && !this.negMines) {
+      var net = Math.max(1, this.mines | 0);
+      var negMax = Math.max(0, Math.floor((N - 1 - net) / 2));
+      var neg = Math.min(negMax, Math.max(1, Math.round(net * 0.28)));
+      var pos = net + neg;
+      if (pos + neg <= N - 1 && neg >= 1) {
+        this.posMines = pos;
+        this.negMines = neg;
+      }
+    }
+    // Int8 同时容纳复雷 0~3 与正反雷 -1/0/1；邻接和有符号，避免 Uint8 回绕
+    this.mine = new Int8Array(N);
+    this.adj = new Int8Array(N);
     this.cells = new Uint8Array(N);
     this.flagMarks = new Uint8Array(N); // 旗子样式：0 无 / 1 单雷 / 2 双雷 / 3 三雷
     this.nb = Solver.neighborsOf(this.rows, this.cols);
@@ -101,6 +116,31 @@
       else if (this.mine[i] === 3) out.triple--;
     }
     return out;
+  };
+
+  /** 正反雷：正雷与反雷剩余数分开统计（正雷按有效旗扣除，反雷按已封印扣除） */
+  Game.prototype.remainingSigned = function () {
+    var out = { pos: this.posMines || 0, neg: this.negMines || 0 };
+    if (!this.generated) return out;
+    var pos = 0, neg = 0;
+    for (var i = 0; i < this.N; i++) {
+      if (!this.mine[i]) continue;
+      if (this.mine[i] > 0) {
+        pos++;
+        if (this.cells[i] === FLAG) pos--;
+      } else {
+        neg++;
+        if (this.cells[i] === REVEALED || this.cells[i] === FLAG) neg--;
+      }
+    }
+    return { pos: pos, neg: neg };
+  };
+
+  /** 该格周围是否真的存在雷（正反雷中正雷与反雷可抵消为 0，不能当空格处理） */
+  Game.prototype.hasAdjMine = function (i) {
+    var list = this.nb[i];
+    for (var k = 0; k < list.length; k++) if (this.mine[list[k]]) return true;
+    return false;
   };
 
   Game.prototype.revealedCount = function () {
@@ -176,10 +216,13 @@
     try {
       var self = this;
       var mode = this.multiMine ? 'multiMine'
-        : (this.noGuess ? 'noGuess' : (this.guessMode ? 'guessHeavy' : 'classic'));
+        : (this.signedMine ? 'signedMine'
+          : (this.noGuess ? 'noGuess' : (this.guessMode ? 'guessHeavy' : 'classic')));
       var res = await Solver.generateBoard({
         rows: this.rows, cols: this.cols, mines: this.mines, start: start,
         nb: this.nb, mode: mode, mix: this.mineMix,
+        posMines: this.signedMine ? this.posMines : 0,
+        negMines: this.signedMine ? this.negMines : 0,
         onProgress: function (p) { self.emit('gen-progress', p); }
       });
       if (!res || !res.mine) {
@@ -189,6 +232,9 @@
       if (res.fallback === 'multiMine') {
         this.multiMine = false;
         this.multiFailed = true;
+      } else if (res.signed) {
+        this.posMines = res.signed.pos;
+        this.negMines = res.signed.neg;
       } else if (res.fallback === 'noGuess') {
         this.noGuess = false;
         this.noGuessFailed = true;
@@ -214,23 +260,30 @@
   };
 
   /* ---------------- 翻开 ---------------- */
+  /** 真正可连锁展开的空白格：adj 为 0 且周围确实没有雷（正反雷的抵消 0 不算空格） */
+  Game.prototype._isBlank = function (i) {
+    if (this.adj[i] !== 0) return false;
+    return this.signedMine ? !this.hasAdjMine(i) : true;
+  };
+
   Game.prototype._flood = function (i, changed) {
-    var cells = this.cells, adj = this.adj, nb = this.nb;
+    var cells = this.cells, mine = this.mine, nb = this.nb;
     cells[i] = REVEALED;
     this.revealedSafe++;
     changed.push(i);
     var stack = [i];
     while (stack.length) {
       var cur = stack.pop();
-      if (adj[cur] !== 0) continue;
+      if (!this._isBlank(cur)) continue;
       var list = nb[cur];
       for (var k = 0; k < list.length; k++) {
         var n = list[k];
+        if (mine[n]) continue; // 连锁展开绝不自动揭开雷格
         if (cells[n] === HIDDEN || cells[n] === QUESTION) {
           cells[n] = REVEALED;
           this.revealedSafe++;
           changed.push(n);
-          if (adj[n] === 0) stack.push(n);
+          if (this._isBlank(n)) stack.push(n);
         }
       }
     }
@@ -239,7 +292,14 @@
   Game.prototype._checkWin = function () {
     if (this.revealedSafe >= this.N - this.mineCells) {
       for (var i = 0; i < this.N; i++) {
-        if (this.mine[i] && this.cells[i] !== FLAG) this.cells[i] = FLAG;
+        if (!this.mine[i] || this.cells[i] === FLAG) continue;
+        if (this.signedMine) {
+          // 正反雷：正雷自动补旗，反雷直接封印显示
+          if (this.mine[i] > 0) this.cells[i] = FLAG;
+          else this.cells[i] = REVEALED;
+        } else {
+          this.cells[i] = FLAG;
+        }
       }
       this.status = 'won';
       this.stopTimer();
@@ -267,6 +327,13 @@
 
     var changed = [];
     if (this.mine[i]) {
+      // 正反雷：反雷可翻开并封印，不计入安全格进度，也不判负
+      if (this.signedMine && this.mine[i] < 0) {
+        this.cells[i] = REVEALED;
+        this.flagMarks[i] = 0;
+        changed.push(i);
+        return { type: 'seal', changed: changed, index: i };
+      }
       this.cells[i] = REVEALED;
       this.boomIndex = i;
       this.status = 'lost';
@@ -289,6 +356,8 @@
   /** 和弦：点击已翻开的数字，若周围旗数等于数字则翻开其余格 */
   Game.prototype.chord = function (i) {
     if (this.busy || this.isOver()) return { type: 'noop' };
+    // 正反雷的数字是正负之和，旗数不再等于数字，禁用和弦避免误开
+    if (this.signedMine) return { type: 'noop' };
     if (this.cells[i] !== REVEALED || this.adj[i] === 0) return { type: 'noop' };
 
     var list = this.nb[i];
@@ -341,6 +410,8 @@
   /** 插旗是否错误：无雷，或三色旗标记的雷数与实际不符 */
   Game.prototype.isFlagWrong = function (i) {
     if (!this.generated || this.cells[i] !== FLAG) return false;
+    // 正反雷：只有正雷可插旗，反雷与安全格都算错旗
+    if (this.signedMine) return this.mine[i] <= 0;
     if (!this.mine[i]) return true;
     return this.flagStyles && this.flagMarks[i] !== this.mine[i];
   };
@@ -348,6 +419,10 @@
   Game.prototype._applyMark = function (i, state, style) {
     this.cells[i] = state;
     this.flagMarks[i] = state === FLAG ? Math.max(1, Math.min(3, style || 1)) : 0;
+    // 正反雷的反雷不可插旗，一旦插上立即判负（与 0 容错设置无关）
+    if (state === FLAG && this.signedMine && this.generated && this.mine[i] < 0) {
+      return this._explodeAll(i, 'anti-flag');
+    }
     if (state === FLAG && this.zeroTolerance && this.isFlagWrong(i)) {
       return this._explodeAll(i, 'flag');
     }
@@ -389,23 +464,30 @@
   /** 根据当前 mine 重算雷颗数、三档分布与雷格数，供开发者改雷后保持统计一致 */
   Game.prototype.devResyncStats = function () {
     var single = 0, double = 0, triple = 0, cells = 0, units = 0;
+    var pos = 0, neg = 0;
     for (var i = 0; i < this.N; i++) {
       var v = this.mine[i];
       if (v === 1) single++;
       else if (v === 2) double++;
       else if (v === 3) triple++;
       if (v) { cells++; units += v; }
+      if (v > 0) pos++;
+      else if (v < 0) neg++;
     }
     this.mineMix = { single: single, double: double, triple: triple };
     this.mineCells = cells;
-    this.mines = units;
+    this.mines = this.signedMine ? pos - neg : units;
+    this.posMines = pos;
+    this.negMines = neg;
   };
 
   /** 把整盘雷替换为给定数组（值 0-3），重算邻接与统计；供开发者查看/排雷/编辑使用 */
   Game.prototype.devApplyMines = function (next) {
     if (this.isOver()) return false;
     if (!next || next.length !== this.N) return false;
-    for (var i = 0; i < this.N; i++) this.mine[i] = Math.max(0, Math.min(3, next[i] | 0));
+    var min = this.signedMine ? -1 : 0;
+    var max = this.signedMine ? 1 : (this.multiMine ? 3 : 1);
+    for (var i = 0; i < this.N; i++) this.mine[i] = Math.max(min, Math.min(max, next[i] | 0));
     this.adj = Solver.computeAdj(this.mine, this.nb);
     this.devResyncStats();
     if (!this.generated) {
@@ -421,18 +503,23 @@
   Game.prototype.devSetCellMines = function (i, value) {
     if (this.isOver()) return false;
     if (i < 0 || i >= this.N) return false;
-    var max = this.multiMine ? 3 : 1;
-    var v = Math.max(0, Math.min(max, value | 0));
+    var min = this.signedMine ? -1 : 0;
+    var max = this.signedMine ? 1 : (this.multiMine ? 3 : 1);
+    var v = Math.max(min, Math.min(max, value | 0));
     if (this.mine[i] === v) return false;
     var next = this.mine.slice();
     next[i] = v;
     return this.devApplyMines(next);
   };
 
-  /** 切换单格雷数：0→1→2→3→0（经典模式仅 0→1→0） */
+  /** 切换单格雷数：经典 0→1→0；复雷 0→1→2→3→0；正反雷 0→1→-1→0 */
   Game.prototype.devCycleCell = function (i) {
     if (this.isOver()) return false;
     if (i < 0 || i >= this.N) return false;
+    if (this.signedMine) {
+      var v = this.mine[i];
+      return this.devSetCellMines(i, v === 0 ? 1 : (v === 1 ? -1 : 0));
+    }
     var max = this.multiMine ? 3 : 1;
     return this.devSetCellMines(i, (this.mine[i] + 1) % (max + 1));
   };
@@ -443,6 +530,8 @@
     var count = 0;
     for (var i = 0; i < this.N; i++) {
       if (!this.mine[i] || this.cells[i] === REVEALED) continue;
+      // 正反雷的反雷不能插旗，只给正雷插旗
+      if (this.signedMine && this.mine[i] < 0) continue;
       this.cells[i] = FLAG;
       this.flagMarks[i] = Math.max(1, Math.min(3, this.mine[i]));
       count++;
@@ -471,7 +560,8 @@
       this.flagMarks[i] = 0;
       opened++;
       if (this.mine[i]) {
-        if (boom < 0) boom = i;
+        // 正反雷反雷翻开即封印，不算踩雷
+        if (!(this.signedMine && this.mine[i] < 0) && boom < 0) boom = i;
       } else {
         this.revealedSafe++;
       }
@@ -512,13 +602,15 @@
     var mine = '';
     var cells = '';
     var marks = '';
+    // 只有正反雷需要 v4 偏移编码（−1→'0', 0→'1', 1→'2'）；其余模式沿用 v3 原样字符
+    var shifted = !!this.signedMine;
     for (var i = 0; i < this.N; i++) {
-      mine += String(this.mine[i]);
+      mine += String(shifted ? this.mine[i] + 1 : this.mine[i]);
       cells += String(this.cells[i]);
       marks += String(this.flagMarks[i]);
     }
     return {
-      v: 3,
+      v: shifted ? 4 : 3,
       key: this.key,
       label: this.label,
       rows: this.rows,
@@ -527,6 +619,9 @@
       noGuess: this.noGuess,
       guessMode: this.guessMode,
       multiMine: this.multiMine,
+      signedMine: this.signedMine,
+      posMines: this.posMines,
+      negMines: this.negMines,
       hellMode: this.hellMode,
       flagStyles: this.flagStyles,
       zeroTolerance: this.zeroTolerance,
@@ -551,6 +646,7 @@
       rows: s.rows, cols: s.cols, mines: s.mines,
       key: s.key, label: s.label, mineMix: mix,
       noGuess: s.noGuess, guessMode: s.guessMode, multiMine: !!s.multiMine,
+      signedMine: !!s.signedMine, posMines: s.posMines || 0, negMines: s.negMines || 0,
       hellMode: !!s.hellMode, flagStyles: !!s.flagStyles,
       zeroTolerance: !!s.zeroTolerance, speedMode: !!s.speedMode,
       speedSeconds: s.speedSeconds
@@ -567,11 +663,12 @@
     }
     if (s.generated) {
       for (var j = 0; j < g.N; j++) {
-        g.mine[j] = s.v >= 2 ? (s.mine.charCodeAt(j) - 48) : (s.mine.charCodeAt(j) === 49 ? 1 : 0);
+        g.mine[j] = s.v >= 4
+          ? (s.mine.charCodeAt(j) - 49)   // v4: '0'→-1, '1'→0, '2'→1, '3'→2, '4'→3
+          : (s.v >= 2 ? (s.mine.charCodeAt(j) - 48) : (s.mine.charCodeAt(j) === 49 ? 1 : 0));
       }
       g.adj = Solver.computeAdj(g.mine, g.nb);
-      g.mineCells = 0;
-      for (var q = 0; q < g.N; q++) if (g.mine[q]) g.mineCells++;
+      g.devResyncStats();
       g.generated = true;
       g.status = 'playing';
     } else if (s.v >= 2 && s.mineCells) {

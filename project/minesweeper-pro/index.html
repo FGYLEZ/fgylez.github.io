@@ -66,11 +66,15 @@
             <div class="play-guide__row"><span class="play-guide__ic">2</span><div><b>长按或右键</b>插旗；问号独立标记</div></div>
             <div class="play-guide__row"><span class="play-guide__ic">3</span><div><b>点数字</b>自动展开周围</div></div>
             <div class="play-guide__row play-guide__row--multi"><span class="play-guide__ic">雷</span><div><b>复雷</b>：一格 1～3 雷，HUD 三档剩余</div></div>
+            <div class="play-guide__row play-guide__row--signed" id="play-guide-signed" hidden><span class="play-guide__ic">±</span><div><b>正反雷</b>：正雷 +1 插旗，反雷 −1 可翻开封印、插旗即负，HUD 分开计数</div></div>
             <div class="play-guide__row play-guide__row--flag"><span class="play-guide__ic">旗</span><div><b>三色旗</b>：右键循环 1/2/3 颗</div></div>
             <div class="play-guide__row play-guide__row--danger"><span class="play-guide__ic">零</span><div><b>插旗 0 容错</b>：旗错即爆</div></div>
             <div class="play-guide__row play-guide__row--speed"><span class="play-guide__ic">秒</span><div><b>速战速决</b>：翻安全格重置，归零全爆</div></div>
             <div class="play-guide__row play-guide__row--hell"><span class="play-guide__ic">狱</span><div><b>地狱模式</b>：三色旗 + 零容错 + 20 秒</div></div>
-            <button class="m-btn m-btn--ghost m-btn--sm play-guide__more" id="btn-formulas" type="button"><span id="btn-formulas-label" data-qg-glyph>查看扫雷公式</span></button>
+            <div class="play-guide__actions">
+              <button class="m-btn m-btn--ghost m-btn--sm play-guide__more" id="btn-formulas" type="button"><span id="btn-formulas-label" data-qg-glyph>查看扫雷公式</span></button>
+              <button class="m-btn m-btn--ghost m-btn--sm play-guide__more" id="btn-details" type="button"><span data-qg-glyph>查看详细信息</span></button>
+            </div>
           </div>
         </div>
 
@@ -107,6 +111,16 @@
                   <input class="m-range" type="range" id="rng-mines3" min="0" max="240" step="1" value="0" aria-label="三雷格数量">
                 </div>
               </div>
+              <div id="signed-mines" hidden>
+                <div class="m-slider-row">
+                  <div class="m-slider-head"><span>正雷<small>正雷 +1，插旗标记</small></span><b id="val-pos-mines">26</b></div>
+                  <input class="m-range" type="range" id="rng-pos-mines" min="2" max="143" step="1" value="26" aria-label="正雷数量">
+                </div>
+                <div class="m-slider-row">
+                  <div class="m-slider-head"><span>反雷<small>反雷 −1，翻开封印</small></span><b id="val-neg-mines">6</b></div>
+                  <input class="m-range" type="range" id="rng-neg-mines" min="1" max="25" step="1" value="6" aria-label="反雷数量">
+                </div>
+              </div>
               <div class="m-range-hint" id="custom-hint"></div>
             </div>
           </div>
@@ -132,6 +146,13 @@
               <div class="m-item__main">
                 <div class="m-item__title">复雷模式</div>
                 <div class="m-item__sub" id="multimine-sub">一格可藏 1～3 颗雷</div>
+              </div>
+              <span class="m-switch" aria-checked="false"></span>
+            </button>
+            <button class="m-item m-item--press" role="switch" data-setting="signedMine" aria-checked="false">
+              <div class="m-item__main">
+                <div class="m-item__title">正反雷模式</div>
+                <div class="m-item__sub" id="signedmine-sub">正雷 +1、反雷 −1；反雷可翻开封印，插旗即负</div>
               </div>
               <span class="m-switch" aria-checked="false"></span>
             </button>
@@ -221,6 +242,10 @@
         <div class="hud__mix-item"><b id="mix-double">0</b><small>双雷</small></div>
         <div class="hud__mix-item"><b id="mix-triple">0</b><small>三雷</small></div>
       </div>
+      <div class="hud__capsule hud__signed" id="hud-signed" hidden>
+        <div class="hud__signed-item"><b id="signed-pos">0</b><small>正雷 +</small></div>
+        <div class="hud__signed-item"><b id="signed-neg">0</b><small>反雷 −</small></div>
+      </div>
       <button class="hud__face" id="btn-face" aria-label="重新开始" title="重新开始"><span id="btn-face-emoji" data-qg-glyph>🙂</span></button>
       <div class="hud__capsule" id="hud-time">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="color:var(--m-primary)"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
@@ -284,6 +309,10 @@
         <li id="guide-multi-item" hidden>
           <span class="guide__ic guide__ic--multi">雷</span>
           <div><b>复雷</b>：一格 1～3 雷，HUD 三档剩余</div>
+        </li>
+        <li id="guide-signed-item" hidden>
+          <span class="guide__ic guide__ic--multi">±</span>
+          <div><b>正反雷</b>：数字 = 正雷 + 反雷（−1）；反雷可翻开封印，插旗即负</div>
         </li>
         <li id="guide-flag-item" hidden>
           <span class="guide__ic guide__ic--flag">旗</span>
@@ -457,7 +486,7 @@
       <div class="m-about" id="about-card">
         <b>扫雷Pro</b>
         <span>MinesweeperPro</span>
-        <span class="m-about__ver">版本 V1.5.0</span>
+        <span class="m-about__ver">版本 V1.5.2</span>
       </div>
 
       <div id="dev-wrap" hidden>
@@ -633,6 +662,88 @@
       </div>
       <div class="m-dialog__actions">
         <button class="m-btn m-btn--primary m-btn--sm" id="formula-ok"><span data-qg-glyph>知道了</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= 详细信息弹窗 ======================= -->
+  <div class="m-dialog formula-dialog details-dialog" id="details-dialog" hidden>
+    <div class="m-dialog__box formula-box" role="dialog" aria-modal="true" aria-labelledby="details-title">
+      <div class="formula-head">
+        <h3 id="details-title">详细信息 · 规则与玩法</h3>
+        <button class="m-iconbtn" id="details-close" aria-label="关闭详细信息">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="formula-body">
+        <div class="formula-grid">
+          <section class="formula-card formula-card--wide">
+            <h4>基本操作</h4>
+            <ul class="formula-rules">
+              <li><b>轻点翻开</b><span>翻开未标记的格子；数字 = 周围 8 格（含对角）雷数之和，空白格自动连锁展开。首次点击保证安全，通常连带周围一圈无雷。</span></li>
+              <li><b>长按 / 右键</b><span>长按约 0.36 秒或右键循环标记：经典为「旗 → 问号 → 清除」；开启三色旗为「1 雷旗 → 2 雷旗 → 3 雷旗 → 问号 → 清除」。</span></li>
+              <li><b>点数字（和弦）</b><span>单击已翻开的数字，若周围旗数（复雷按旗面数字之和）正好等于该数字，自动翻开周围 8 格其余未翻格。<em>若插错旗，则可能直接踩雷判负</em>；正反雷模式禁用和弦。</span></li>
+              <li><b>插旗 0 容错</b><span>开启后插错旗（插在无雷格、正反雷插在反雷上、或三色旗数字不符）会立即全盘爆炸；关闭时错旗不会立刻判负，但和弦或结算时仍可能踩雷。</span></li>
+            </ul>
+          </section>
+          <section class="formula-card formula-card--wide">
+            <h4>局内下方滑动条（操作模式切换）</h4>
+            <ul class="formula-rules">
+              <li><b>翻开</b><span>轻点格子执行翻开；轻点已翻开的数字可执行「和弦」自动翻开周围安全格。</span></li>
+              <li><b>插旗</b><span>轻点未翻格直接插旗或取消旗，无需长按；复雷的三色旗仍需右键 / 长按循环 1/2/3。</span></li>
+              <li><b>问号</b><span>轻点打上或取消问号，用来标记不确定的格子；仅在设置中开启「问号标记」时显示。</span></li>
+              <li><b>快捷切换</b><span>滑动条与棋盘上的长按 / 右键循环标记互不冲突；键盘按 <em>F</em> 可在「翻开」与「插旗」间快速切换。</span></li>
+            </ul>
+          </section>
+          <section class="formula-card">
+            <h4>胜负与目标</h4>
+            <ul class="formula-rules">
+              <li><b>胜利</b><span>翻开所有安全格即胜，剩余雷自动补旗（正反雷中反雷直接封印）。</span></li>
+              <li><b>失败</b><span>踩到正雷、错旗 0 容错或倒计时归零即负，全盘雷区揭晓。</span></li>
+              <li><b>实时信息</b><span>HUD 显示剩余雷数、计时与实时胜率；胜率按当前可见信息采样一致雷区估算。</span></li>
+            </ul>
+          </section>
+          <section class="formula-card">
+            <h4>经典 / 无猜 / 纯猜</h4>
+            <ul class="formula-rules">
+              <li><b>经典</b><span>一格 0 或 1 颗雷，数字是周围 8 格雷数之和。</span></li>
+              <li><b>无猜模式</b><span>优化布局，全程只靠逻辑推理即可通关，无需赌猜；雷占比过高时部分配置不支持。</span></li>
+              <li><b>纯猜模式</b><span>与无猜相反，刻意增加必须猜测的格子，适合追求刺激。</span></li>
+            </ul>
+          </section>
+          <section class="formula-card formula-card--wide">
+            <h4>复雷模式（一格 1～3 颗雷）</h4>
+            <ul class="formula-rules">
+              <li><b>数字含义</b><span>数字 = 周围 8 格所有雷的「颗数之和」，不是有雷格子数。</span></li>
+              <li><b>三色旗</b><span>插旗后右下角用 1 / 2 / 3 标明该格雷数；右键或长按在单、双、三雷旗之间循环。</span></li>
+              <li><b>HUD 与和弦</b><span>三档分别显示单雷、双雷、三雷剩余；点数字和弦时按旗面数字之和与该格数字比较。</span></li>
+              <li><b>自定义</b><span>可分别调节单雷、双雷、三雷格数量，滑块自动联动，不会超出棋盘容量。</span></li>
+            </ul>
+          </section>
+          <section class="formula-card formula-card--wide">
+            <h4>正反雷模式（正 +1 / 反 −1）</h4>
+            <ul class="formula-rules">
+              <li><b>正雷 +1</b><span>雷图标右下角红色 +，只能插旗标记；翻到即踩雷判负。</span></li>
+              <li><b>反雷 −1</b><span>雷图标右下角蓝色 −，<em>可以翻开</em>并播放封印动画，不判负；但<em>插旗会立即判负</em>。</span></li>
+              <li><b>数字与配色</b><span>数字 = 周围正雷与反雷的有符号之和；−1～−8 每种负数各有独立配色，不与正数冲突。</span></li>
+              <li><b>空格 ≠ 0</b><span>周围确实无雷才是空白格；正雷与反雷相互抵消得到的 0 才显示为灰色数字 0。</span></li>
+              <li><b>限制与计数</b><span>禁用和弦与自动插旗；HUD 分开显示正雷、反雷剩余数；自定义模式可分别设定正雷与反雷数量（正雷须多于反雷且合计不超容量）。</span></li>
+            </ul>
+          </section>
+          <section class="formula-card formula-card--wide">
+            <h4>其他玩法开关</h4>
+            <ul class="formula-rules">
+              <li><b>闯关模式</b><span>逐关提升难度，999 关封顶；失败记上一关，通关后可进入下一关。</span></li>
+              <li><b>速战速决</b><span>开局倒计时，翻开安全格即重置，归零全爆；可选 10 / 20 / 30 秒。</span></li>
+              <li><b>地狱模式</b><span>强制三色旗 + 插旗 0 容错 + 20 秒速战，任意棋盘可用。</span></li>
+              <li><b>自动插旗</b><span>「轮椅」辅助：翻开安全格后自动标记可逻辑推出的雷；正反雷模式下禁用。</span></li>
+              <li><b>开发者模式</b><span>可查看 / 编辑雷区与跳关，用于调试和自定义练习，不影响正常玩法。</span></li>
+            </ul>
+          </section>
+        </div>
+      </div>
+      <div class="m-dialog__actions">
+        <button class="m-btn m-btn--primary m-btn--sm" id="details-ok"><span data-qg-glyph>知道了</span></button>
       </div>
     </div>
   </div>

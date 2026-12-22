@@ -21,6 +21,7 @@
     noGuess: false,
     guessMode: false,     // 纯猜模式：优化布局让必须猜的格子更多
     multiMine: false,     // 复雷模式：一格最多 3 雷，数字为八格雷数之和
+    signedMine: false,    // 正反雷：正雷 +1 / 反雷 -1，数字为有符号和
     zeroTolerance: false, // 插旗 0 容错：插错旗立即全雷爆炸
     speedMode: false,     // 速战速决：开局倒计时，翻开安全格重置
     speedSeconds: 20,     // 倒计时长度：10 / 20 / 30
@@ -33,7 +34,7 @@
     skin: 'default',      // default | glass：界面材质，独立于明暗主题
     devMode: false,       // 开发者模式：连点版本号解锁，解锁后可关闭
     difficulty: 'easy',
-    custom: { rows: 12, cols: 12, mines: 20, single: 10, double: 5, triple: 0 }
+    custom: { rows: 12, cols: 12, mines: 20, single: 10, double: 5, triple: 0, posMines: 26, negMines: 6 }
   };
 
   function read(key, fallback) {
@@ -72,16 +73,21 @@
       if (['default', 'glass'].indexOf(out.skin) < 0) out.skin = 'default';
       // 复雷与插旗 0 容错互斥；地狱模式自身包含零容错，不受此限
       if (out.multiMine && out.zeroTolerance && !out.hellMode) out.zeroTolerance = false;
+      // 正反雷与复雷、地狱互斥；同时出现时保留后者
+      if (out.signedMine && (out.multiMine || out.hellMode)) out.signedMine = false;
       if (s.custom && typeof s.custom === 'object') {
         var cm = clampInt(s.custom.mines, 1, 719, 20);
         var t = Math.floor(cm / 12), d = Math.floor((cm - 3 * t) / 4), sg = cm - 3 * t - 2 * d;
+        var posDef = Math.max(2, Math.round(cm * 1.28)), negDef = Math.max(1, posDef - cm);
         out.custom = {
           rows: clampInt(s.custom.rows, 1, 24, 12),
           cols: clampInt(s.custom.cols, 1, 30, 12),
           mines: cm,
           single: clampInt(s.custom.single, 0, 719, sg),
           double: clampInt(s.custom.double, 0, 719, d),
-          triple: clampInt(s.custom.triple, 0, 719, t)
+          triple: clampInt(s.custom.triple, 0, 719, t),
+          posMines: clampInt(s.custom.posMines, 1, 719, posDef),
+          negMines: clampInt(s.custom.negMines, 1, 719, negDef)
         };
       }
     }
@@ -100,7 +106,7 @@
   function loadSave() {
     var s = read(KEY_SAVE, null);
     if (!s || typeof s !== 'object') return null;
-    if (s.v !== 1 && s.v !== 2 && s.v !== 3) return null;
+    if (s.v !== 1 && s.v !== 2 && s.v !== 3 && s.v !== 4) return null;
     if (!(s.rows > 0 && s.cols > 0 && s.mines > 0)) return null;
     var N = s.rows * s.cols;
     if (typeof s.cells !== 'string' || s.cells.length !== N) return null;
@@ -177,7 +183,7 @@
         if (b.best == null || o.timeMs < b.best) { b.best = o.timeMs; isBest = true; }
         var rec = {
           t: o.timeMs, at: o.at || Date.now(),
-          ng: !!o.noGuess, gm: !!o.guessMode, mm: !!o.multiMine,
+          ng: !!o.noGuess, gm: !!o.guessMode, mm: !!o.multiMine, sm: !!o.signedMine,
           zt: !!o.zeroTolerance, sp: !!o.speedMode, hm: !!o.hellMode,
           lv: o.level || 0
         };
