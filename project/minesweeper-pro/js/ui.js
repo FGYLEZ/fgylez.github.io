@@ -866,7 +866,7 @@
       var density = (c.mines / N * 100).toFixed(1);
       var feasible = Solver.noGuessFeasible(c.rows, c.cols, c.mines);
       $('custom-hint').textContent = '共 ' + N + ' 格 · 雷占比 ' + density + '%' +
-        (feasible ? '' : ' · 当前模式不支持无猜');
+        (feasible ? '' : ' · 当前状态下不支持无猜');
     }
 
     updateRangeFill(rowsEl);
@@ -917,14 +917,14 @@
     var afEls = document.querySelectorAll('[data-setting="autoFlag"]');
     for (var af = 0; af < afEls.length; af++) afEls[af].setAttribute('aria-disabled', afBlocked ? 'true' : 'false');
     var afSub = $('autoflag-sub');
-    if (afSub) afSub.textContent = afBlocked ? '当前模式不支持自动插旗' : '翻开安全格后自动标记可推出的雷';
+    if (afSub) afSub.textContent = afBlocked ? '当前状态下不支持自动插旗' : '翻开安全格后自动标记可推出的雷';
 
     for (var i = 0; i < LAYOUT_MODES.length; i++) {
       var m = LAYOUT_MODES[i];
       var enabled = !active || active === m.key;
       var reason = '';
-      if (active && active !== m.key) reason = '当前模式不支持' + m.label;
-      else if (m.key === 'noGuess' && !noGuessOK) { enabled = false; reason = '当前模式不支持无猜'; }
+      if (active && active !== m.key) reason = '当前状态下不支持' + m.label;
+      else if (m.key === 'noGuess' && !noGuessOK) { enabled = false; reason = '当前状态下不支持无猜'; }
       var els = document.querySelectorAll('[data-setting="' + m.key + '"]');
       for (var j = 0; j < els.length; j++) els[j].setAttribute('aria-disabled', enabled ? 'false' : 'true');
       var sub = $(m.sub);
@@ -936,13 +936,13 @@
     var ztEls = document.querySelectorAll('[data-setting="zeroTolerance"]');
     for (var z = 0; z < ztEls.length; z++) ztEls[z].setAttribute('aria-disabled', ztBlocked ? 'true' : 'false');
     var ztSub = $('zerotolerance-sub');
-    if (ztSub && !settings.hellMode) ztSub.textContent = ztBlocked ? '当前模式不支持插旗 0 容错' : ZT_NORMAL;
+    if (ztSub && !settings.hellMode) ztSub.textContent = ztBlocked ? '当前状态下不支持插旗 0 容错' : ZT_NORMAL;
     var mmBlocked = !!settings.zeroTolerance && !settings.hellMode;
     if (mmBlocked) {
       var mmEls = document.querySelectorAll('[data-setting="multiMine"]');
       for (var q = 0; q < mmEls.length; q++) mmEls[q].setAttribute('aria-disabled', 'true');
       var mmSub = $('multimine-sub');
-      if (mmSub) mmSub.textContent = '当前模式不支持复雷';
+      if (mmSub) mmSub.textContent = '当前状态下不支持复雷';
     }
 
     // 地狱模式强制零容错 / 速战：显示为开启且禁用；复雷不属于强制项，按布局互斥显示为「不支持」
@@ -956,19 +956,18 @@
       var rsub = $(rule.sub);
       if (rsub) {
         if (forced) rsub.textContent = '地狱模式强制开启';
-        else if (rule.key === 'zeroTolerance' && ztBlocked) rsub.textContent = '当前模式不支持插旗 0 容错';
+        else if (rule.key === 'zeroTolerance' && ztBlocked) rsub.textContent = '当前状态下不支持插旗 0 容错';
         else rsub.textContent = rule.normal;
       }
     }
 
-    var sg = $('play-guide-signed');
-    if (sg) sg.hidden = !(settings.signedMine && !settings.multiMine && !settings.hellMode);
+    // 正反雷说明常驻首页玩法框，不随开关显隐
     syncSwitches();
     syncStartButton();
   }
 
   // 地狱模式强制开启的规则开关（显示为开启，且不可关闭）
-  // 复雷不再属于强制项：地狱下显示为关闭 + 「当前模式不支持复雷」
+  // 复雷不再属于强制项：地狱下显示为关闭 + 「当前状态下不支持复雷」
   var HELL_FORCED = [
     { key: 'zeroTolerance', sub: 'zerotolerance-sub', normal: '旗子插错，所有雷立即爆炸' },
     { key: 'speedMode',     sub: 'speedmode-sub',     normal: '开局倒计时，翻开安全格重置' }
@@ -2523,7 +2522,7 @@
     }
     var items = {
       'guide-multi-item': multi,
-      'guide-signed-item': signed,
+      'guide-signed-item': true,
       'guide-flag-item': multi || !!settings.hellMode,
       'guide-zero-item': !!settings.zeroTolerance || !!settings.hellMode,
       'guide-speed-item': !!settings.speedMode || !!settings.hellMode,

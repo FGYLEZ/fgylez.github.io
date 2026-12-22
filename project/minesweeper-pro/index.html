@@ -66,7 +66,7 @@
             <div class="play-guide__row"><span class="play-guide__ic">2</span><div><b>长按或右键</b>插旗；问号独立标记</div></div>
             <div class="play-guide__row"><span class="play-guide__ic">3</span><div><b>点数字</b>自动展开周围</div></div>
             <div class="play-guide__row play-guide__row--multi"><span class="play-guide__ic">雷</span><div><b>复雷</b>：一格 1～3 雷，HUD 三档剩余</div></div>
-            <div class="play-guide__row play-guide__row--signed" id="play-guide-signed" hidden><span class="play-guide__ic">±</span><div><b>正反雷</b>：正雷 +1 插旗，反雷 −1 可翻开封印、插旗即负，HUD 分开计数</div></div>
+            <div class="play-guide__row play-guide__row--signed" id="play-guide-signed"><span class="play-guide__ic">±</span><div><b>正反雷</b>：正雷 +1 插旗，反雷 −1 可翻开封印、插旗即负，HUD 分开计数</div></div>
             <div class="play-guide__row play-guide__row--flag"><span class="play-guide__ic">旗</span><div><b>三色旗</b>：右键循环 1/2/3 颗</div></div>
             <div class="play-guide__row play-guide__row--danger"><span class="play-guide__ic">零</span><div><b>插旗 0 容错</b>：旗错即爆</div></div>
             <div class="play-guide__row play-guide__row--speed"><span class="play-guide__ic">秒</span><div><b>速战速决</b>：翻安全格重置，归零全爆</div></div>
@@ -151,7 +151,7 @@
             </button>
             <button class="m-item m-item--press" role="switch" data-setting="signedMine" aria-checked="false">
               <div class="m-item__main">
-                <div class="m-item__title">正反雷模式</div>
+                <div class="m-item__title">正反雷模式<span class="m-chip m-chip--accent m-chip--xs">稍难</span></div>
                 <div class="m-item__sub" id="signedmine-sub">正雷 +1、反雷 −1；反雷可翻开封印，插旗即负</div>
               </div>
               <span class="m-switch" aria-checked="false"></span>
@@ -310,7 +310,7 @@
           <span class="guide__ic guide__ic--multi">雷</span>
           <div><b>复雷</b>：一格 1～3 雷，HUD 三档剩余</div>
         </li>
-        <li id="guide-signed-item" hidden>
+        <li id="guide-signed-item">
           <span class="guide__ic guide__ic--multi">±</span>
           <div><b>正反雷</b>：数字 = 正雷 + 反雷（−1）；反雷可翻开封印，插旗即负</div>
         </li>
