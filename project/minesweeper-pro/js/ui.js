@@ -1460,9 +1460,8 @@
       return;
     }
 
-    // 无猜模式：布局保证从首击起可纯逻辑通关，后续翻开的格只会增加一致线索，必胜率即 100%
-    if (game.noGuess) { setWinRate(1, guessN, mineLeftN, undefined, true); return; }
-
+    // 无猜模式同样按当前可见信息估算：布局只保证「存在纯逻辑解」，
+    // 玩家一旦插错旗或点了非逻辑安全格，仍可能被迫猜雷，不能硬报 100%。
     var job = null;
     try {
       job = Solver.createWinProbJob({
