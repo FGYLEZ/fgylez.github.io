@@ -724,8 +724,35 @@
 .rank__no.is-1 { background: linear-gradient(135deg, #ffcf40, #ff9f0a); color: #fff; }
 .rank__no.is-2 { background: linear-gradient(135deg, #c7d2e0, #94a3b8); color: #fff; }
 .rank__no.is-3 { background: linear-gradient(135deg, #f0b08a, #d98a5c); color: #fff; }
-.rank__time { flex: 1; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.rank__meta { font-size: 12px; color: var(--m-text-3); display: flex; align-items: center; gap: 6px; }
+.rank__time { flex: none; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rank__meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--m-text-3);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+/* 标签过多时横向滑动查看，时间与日期固定单行且不被挤占 */
+.rank__chips {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+.rank__chips::-webkit-scrollbar { display: none; }
+.rank__chips .m-chip { flex: none; margin-left: 0; white-space: nowrap; }
+.rank__date { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .m-empty {
   padding: 28px 0;
@@ -1173,8 +1200,20 @@
 .f-demo .f-flag { color: var(--m-danger); }
 .f-demo .f-unknown { color: var(--m-text-3); }
 .formula-dialog .m-dialog__actions { margin-top: 16px; justify-content: flex-end; }
-/* 详细信息弹窗复用公式弹窗的卡片与玻璃材质，仅调整长文案排版 */
+/* 详细信息弹窗复用公式弹窗的卡片与玻璃材质，空间充足时尽量利用横向空间 */
+.details-dialog .formula-box { width: min(960px, calc(100vw - 20px)); }
 .details-dialog .formula-card h4 { margin-bottom: 10px; }
+@media (min-width: 900px) {
+  /* 两张常规卡片各占一半（不留空列），宽卡横跨整行并把条目分成两列，减少纵向滚动与换行 */
+  .details-dialog .formula-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .details-dialog .formula-card--wide .formula-rules {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 28px;
+    row-gap: 10px;
+  }
+  .details-dialog .formula-rules b { min-width: 104px; }
+}
 .details-dialog .formula-rules li { align-items: flex-start; gap: 12px; }
 .details-dialog .formula-rules b { flex: 0 0 auto; min-width: 108px; line-height: 1.5; }
 .details-dialog .formula-rules span { line-height: 1.6; }

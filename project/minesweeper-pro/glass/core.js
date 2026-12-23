@@ -209,12 +209,20 @@
     },560);
   }
   const redraw=event=>{
-    if(event?.type==='scroll')scrollFrame=frameId;
-    for(const entry of all){
-      if(event?.type==='scroll')entry.scrollOwner?.(event.target);
-      if(event?.type==='scroll'&&entry.type==='tabs')entry.reposition();
-      else entry.refresh()
+    if(event?.type==='scroll'){
+      scrollFrame=frameId;
+      // 项目定制：滚动时只唤醒可见镜片与 tabs，离屏镜片交给提前预热和滚动结束补刷，
+      // 避免每帧唤醒全部实例造成设置页打开/滑动掉帧。
+      const frozen=document.documentElement.classList.contains('qg-scrolling');
+      for(const entry of all){
+        if(entry.hidden)continue;
+        entry.scrollOwner?.(event.target);
+        if(entry.type==='tabs')entry.reposition();
+        else if(!frozen)entry.refresh();
+      }
+      return;
     }
+    for(const entry of all)entry.refresh()
   };
   // Use one frame timestamp for neighboring controls, including re-grabs during release.
   const ticks=new Set();
@@ -467,12 +475,21 @@
     get tier(){return auto.tier},get frameId(){return frameId},
     configure(options={}){settings={...settings,...options};redraw()},
     get:target=>byNode.get(node(target)), refresh:redraw,
-    /** 面板刚去掉 hidden 时镜片仍被交叉观察器判为不可见；主动唤醒并在动画期间忽略误判。 */
+    /** 面板刚去掉 hidden 时镜片仍被交叉观察器判为不可见；
+     *  只预热首屏内的镜片，离屏镜片由 240px 提前量的交叉观察器按需加载，避免一次性重绘掉帧。 */
     resumeIn(root){
       if(!root)return;
+      const now=(global.performance?.now?.()||Date.now()),rootRect=root.getBoundingClientRect();
+      const sheetLike=!!root.closest?.('.m-sheet, .m-dialog, .guide');
+      const limit=sheetLike?Math.min(innerHeight,rootRect.height||innerHeight):innerHeight;
       Array.prototype.forEach.call(root.querySelectorAll('.qg-host'),host=>{
         const h=byNode.get(host);
-        if(h)h.resume();
+        if(!h)return;
+        const r=host.getBoundingClientRect();
+        const top=sheetLike?(r.top-rootRect.top):r.top;
+        if(top>limit+240||top+r.height<-240||r.right<-240||r.left>innerWidth+240)return;
+        host.__qgResumeUntil=now+520;
+        h.resume();
       });
     },
     destroy(){for(const entry of [...all])entry.destroy()},
@@ -565,6 +582,8 @@
           if(global.IntersectionObserver){
             const host=m.host||el,paused=host.classList.contains('qg-paused');
             m.undo(()=>host.classList.toggle('qg-paused',paused));
+            // 项目定制：240px 提前预热 + 离屏只停动画与采样，不隐藏已绘制镜片，
+            // 避免手机端快速滑动时元素刚进视口才加载、出现内容闪现。
             const visibility=new IntersectionObserver(([entry])=>{
               if(dead)return;
               const hidden=!entry.isIntersecting;
@@ -573,12 +592,10 @@
               if(hidden&&host.__qgResumeUntil>(global.performance?.now?.()||Date.now()))return;
               if(hidden===!!m.hidden)return;
               m.hidden=hidden;
-              host.classList.toggle('qg-paused',hidden);
               if(hidden){connect(m,null);m.cancel?.()}else m.refresh();
-            },{rootMargin:'48px'});
+            },{rootMargin:'240px 0px'});
             const rect=(m.host||el).getBoundingClientRect();
-            m.hidden=rect.bottom < -48 || rect.top > innerHeight+48 || rect.right < -48 || rect.left > innerWidth+48;
-            if(m.hidden)host.classList.add('qg-paused');
+            m.hidden=rect.bottom < -240 || rect.top > innerHeight+240 || rect.right < -240 || rect.left > innerWidth+240;
             visibility.observe(host);m.undo(()=>visibility.disconnect());
           }
           byNode.set(el,m);all.add(m);watch(true);m.refresh();

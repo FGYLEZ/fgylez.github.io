@@ -8,7 +8,7 @@
 
   var P1 = 'SRD1:';
   var P2 = 'SRD2:';
-  var KEY = 'MinesweeperPro-Stats-1.4';
+  var KEY = 'MinesweeperPro-Stats-Dat';
 
   function fail(msg) { throw new Error(msg); }
 

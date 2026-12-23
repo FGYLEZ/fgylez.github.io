@@ -253,14 +253,28 @@ html[data-skin="glass"] .qg-host.qg-tabs:active {
   transform: none;
 }
 
+/* 按钮柔雾磨砂：沿用青音 material:1 磨砂配方（组件生成更宽的 --qg-blur），
+   衬底改为均匀扩散的柔雾，去掉锐利方向性高光；仍保留统一中性水晶描边。 */
 html[data-skin="glass"] .qg-host.qg-button > .qg-lens.qg-button {
-  background: var(--g-fill) !important;
-  border: 1px solid var(--g-stroke);
-  box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow) !important;
-  -webkit-backdrop-filter: var(--g-frost) !important;
-  backdrop-filter: var(--g-frost) !important;
+  --qg-blur: 16px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, #fff 10%, transparent), transparent 58%,
+      color-mix(in srgb, var(--m-text) 4%, transparent)),
+    color-mix(in srgb, var(--m-card) 66%, transparent) !important;
+  box-shadow: inset 0 1px 0 var(--g-highlight),
+    0 5px 16px color-mix(in srgb, var(--m-text) 8%, transparent) !important;
+  -webkit-backdrop-filter: blur(var(--qg-blur)) saturate(var(--g-saturate)) !important;
+  backdrop-filter: blur(var(--qg-blur)) saturate(var(--g-saturate)) !important;
 }
-
+html[data-skin="glass"] .qg-host.qg-button > .qg-lens.qg-button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(120% 90% at 50% 0%,
+    color-mix(in srgb, #fff 12%, transparent), transparent 70%);
+  pointer-events: none;
+}
 html[data-skin="glass"] .qg-host.qg-button.m-btn--primary > .qg-lens.qg-button {
   background: linear-gradient(145deg, var(--g-primary-glass), var(--g-primary-surface)) !important;
   border-color: var(--g-crystal-edge);
@@ -291,14 +305,6 @@ html[data-skin="glass"] .m-textbtn {
   border: 0;
   color: var(--m-text);
   transform: none;
-}
-
-html[data-skin="glass"] .qg-host.qg-button.m-textbtn > .qg-lens.qg-button {
-  background: var(--g-fill) !important;
-  border: 1px solid var(--g-stroke);
-  box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow) !important;
-  -webkit-backdrop-filter: var(--g-frost) !important;
-  backdrop-filter: var(--g-frost) !important;
 }
 
 html[data-skin="glass"] .m-textbtn:active,
@@ -775,4 +781,20 @@ html[data-skin="glass"] .m-scroll,
 html[data-skin="glass"] .m-sheet__body {
   contain: layout style;
   will-change: scroll-position;
+}
+
+/* ---------------- Firefox 兼容 ----------------
+ * 1) Firefox 把 isolation:isolate 当作 backdrop root，子镜片的 backdrop-filter 会采样为空；
+ *    改用 z-index:0 维持负层级镜片的层叠上下文，同时不隔离背景。
+ * 2) Firefox 不识别 -webkit-mask-composite:xor，补标准 mask / mask-composite:exclude，
+ *    避免水晶描边圆环退化为实心色块。仅 Firefox 生效，不影响 Chromium 原有渲染。 */
+@supports (-moz-appearance: none) {
+  html[data-skin="glass"] .qg-host {
+    isolation: auto;
+    z-index: 0;
+  }
+  html[data-skin="glass"] .qg-host .qg-lens:not(.qg-rendered):where(:not(.qg-lite))::after {
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+  }
 }

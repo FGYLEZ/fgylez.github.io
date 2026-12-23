@@ -398,13 +398,26 @@
   /** 面板从 hidden 变为可见后，原本 0 尺寸的镜片需要重新测量，否则按钮背景会消失 */
   function refreshGlassIn(root) {
     if (!Glass || !glassMounted || !root) return;
-    // 先唤醒暂停镜片，再等一帧测量尺寸；避免面板滑入动画期间按钮只剩文字。
+    // 先唤醒首屏暂停镜片，再等一帧测量尺寸；避免面板滑入动画期间按钮只剩文字。
     if (Glass.resumeIn) Glass.resumeIn(root);
     setTimeout(function () {
+      var rootRect = root.getBoundingClientRect();
+      var sheetLike = !!root.closest('.m-sheet, .m-dialog, .guide');
+      var limit = sheetLike ? Math.min(window.innerHeight, rootRect.height || window.innerHeight) : window.innerHeight;
+      var hosts = [];
       Array.prototype.forEach.call(root.querySelectorAll('.qg-host'), function (host) {
         if (host.clientWidth <= 0 || host.clientHeight <= 0) return;
+        var r = host.getBoundingClientRect();
+        var top = sheetLike ? (r.top - rootRect.top) : r.top;
+        if (top > limit + 240 || top + r.height < -240) return;
         var h = Glass.get(host);
-        if (h) h.refresh();
+        if (h) hosts.push(h);
+      });
+      // 分两帧错峰刷新首屏镜片，避免打开设置页时一次性重绘造成掉帧
+      var mid = Math.ceil(hosts.length / 2);
+      hosts.slice(0, mid).forEach(function (h) { h.refresh(); });
+      if (hosts.length > mid) requestAnimationFrame(function () {
+        hosts.slice(mid).forEach(function (h) { h.refresh(); });
       });
     }, 0);
   }
@@ -414,7 +427,10 @@
     Glass.configure({
       tabMode: 'smooth',
       reflection: 'soft', appearance: 'persistent', quality: 'light',
-      theme: resolvedTheme(), frost: 0.8, thickness: 0.7
+      theme: resolvedTheme(), frost: 0.8, thickness: 0.7,
+      // 按钮采用青音「柔雾磨砂」配方：material 1（磨砂）+ soft 柔和反光，
+      // 主按钮沿用 schema 3 的 material 0 水晶映射
+      components: { button: { material: 1, reflection: 'soft' } }
     });
     setupGlassRows();
     Array.prototype.forEach.call(document.querySelectorAll('input.qg-glass-input'), function (el) {
@@ -1080,14 +1096,17 @@
     if (text) $('mask-text').textContent = text;
   }
 
-  function layoutBoard() {
+  var boardLayoutKey = '', boardCellSize = 0, boardResizeTimer = 0;
+  function layoutBoard(force) {
     if (!game) return;
     var area = $('board-area');
     var board = $('board');
+    var key = game.rows + 'x' + game.cols;
     board.classList.toggle('is-large', game.N >= 300);
-    var availW = area.clientWidth - 24 - 8 - 20;
-    var availH = area.clientHeight - 12 - 8 - 20;
-    if (availW <= 0 || availH <= 0) return;
+    // 两轴都固定预留 8px 滚动条余量，避免滚动条出现/消失反过来改变可用尺寸形成振荡
+    var availW = area.clientWidth - 24 - 8 - 8;
+    var availH = area.clientHeight - 12 - 8 - 8;
+    if (availW < 80 || availH < 80) return;
 
     var maxDim = Math.max(game.rows, game.cols);
     var wide = window.innerWidth >= 760;
@@ -1095,19 +1114,28 @@
     var gap = (maxDim > 18) ? 2 : (wide ? 4 : 3);
     // 空间越充裕，小棋盘越应该放大。上限按棋盘规模分级，避免大棋盘格子过大。
     var cap = maxDim <= 8 ? 84 : maxDim <= 12 ? 70 : maxDim <= 18 ? 56 : 48;
+    var padOf = function (s) { return Math.max(8, Math.min(14, s * 0.16)); };
     var size = Math.floor(Math.min(
       cap,
       (availW - gap * (game.cols - 1)) / game.cols,
       (availH - gap * (game.rows - 1)) / game.rows
     ));
     size = Math.max(15, size);
-    board.style.setProperty('--cell', size + 'px');
-    board.style.setProperty('--gap', gap + 'px');
-    board.style.setProperty('--cols', game.cols);
-    // 宽屏下让顶栏 / HUD / 模式栏跟随棋盘宽度居中；用计算值避免 getBoundingClientRect 触发强制同步布局
-    var pad = Math.max(8, Math.min(14, size * 0.16));
+    // 滞回：同一棋盘在临界尺寸只有 1px 波动时保持原值，打断「滚动条 ↔ 格子尺寸」反馈环
+    if (!force && key === boardLayoutKey && boardCellSize > 0 && Math.abs(size - boardCellSize) < 2) {
+      size = boardCellSize;
+    }
+    var pad = padOf(size);
     var boardW = Math.round(pad * 2 + game.cols * size + (game.cols - 1) * gap);
-    document.documentElement.style.setProperty('--board-w', boardW + 'px');
+    // 宽屏下 --board-w 驱动顶栏/HUD/模式栏宽度；设下限避免 HUD 换行改变棋盘可用高度
+    document.documentElement.style.setProperty('--board-w', Math.max(440, boardW) + 'px');
+    if (force || key !== boardLayoutKey || size !== boardCellSize) {
+      board.style.setProperty('--cell', size + 'px');
+      board.style.setProperty('--gap', gap + 'px');
+      board.style.setProperty('--cols', game.cols);
+      boardLayoutKey = key;
+      boardCellSize = size;
+    }
   }
 
   function buildBoard() {
@@ -1123,7 +1151,7 @@
       cellEls[i] = el;
     }
     board.appendChild(frag);
-    layoutBoard();
+    layoutBoard(true);
     renderAllCells();
     updateHud();
     updateTime();
@@ -1223,9 +1251,11 @@
   }
 
   /** 本局胜率：基于可见信息精确后验采样一致雷区，模拟「先推理、受阻时最小风险猜」的通关率 */
-  function setWinRate(rate, guess, mines, suffix) {
+  function setWinRate(rate, guess, mines, suffix, certain) {
     if (!(rate >= 0)) rate = 0;
     if (rate > 1) rate = 1;
+    // 100% 只保留给逻辑必然通关的局面，避免采样全胜时虚报 100% 或与 9x% 来回跳动
+    if (!certain && rate >= 0.995) rate = 0.99;
     var pct;
     if (rate >= 1) pct = 100;
     else if (rate <= 0) pct = 0;
@@ -1254,9 +1284,9 @@
     return { state: solveStateBuf, adj: solveAdjBuf };
   }
 
-  var WR_TARGET = 150;       // 单次估算的目标采样局数
-  var WR_SYNC_MS = 7;        // 同步先跑一小段，避免拖慢点击
-  var WR_ASYNC_BUDGET = 160; // 异步细化最长时间（毫秒），超时保留当前估计
+  var WR_TARGET = 220;       // 单次估算的目标采样局数（样本越多越不易跳动）
+  var WR_SYNC_MS = 8;        // 同步先跑一小段，避免拖慢点击
+  var WR_ASYNC_BUDGET = 220; // 异步细化最长时间（毫秒），超时保留当前估计
   var wrJob = null;
   var wrTimer = 0;
   var wrToken = 0;
@@ -1309,9 +1339,9 @@
     var box = $('winrate');
     if (box && box.hidden) { cancelWinRateJob(); return; } // 关闭显示时不做全盘统计
 
-    if (!game.generated) { cancelWinRateJob(); setWinRate(1, 0, 0, '首击安全 · ' + mineSummary(game)); return; }
-    if (game.status === 'won') { cancelWinRateJob(); setWinRate(1, 0, 0, '本局已获胜'); return; }
-    if (game.status === 'lost') { cancelWinRateJob(); setWinRate(0, 0, 0, '本局已结束'); return; }
+    if (!game.generated) { cancelWinRateJob(); setWinRate(1, 0, 0, '首击安全 · ' + mineSummary(game), true); return; }
+    if (game.status === 'won') { cancelWinRateJob(); setWinRate(1, 0, 0, '本局已获胜', true); return; }
+    if (game.status === 'lost') { cancelWinRateJob(); setWinRate(0, 0, 0, '本局已结束', true); return; }
 
     // 正反雷：三值约束传播 + 均匀后验采样，估算「先推理、受阻猜最小正雷风险」的通关概率
     if (game.signedMine) {
@@ -1334,7 +1364,7 @@
       var sDesc = '正反雷 · 未知 ' + sUnknown + ' 格 · ' + signedText(sm.pos, sm.neg);
       cancelWinRateJob();
       if (sUnknown === 0 || sm.pos === 0) {
-        setWinRate(1, sUnknown, sMineLeft, sDesc);
+        setWinRate(1, sUnknown, sMineLeft, sDesc, true);
         return;
       }
       var sJob = null;
@@ -1350,20 +1380,20 @@
       if (!sJob || !sJob.ok) {
         // 复杂局面不可估算时退回避开正雷的保守比例，不虚报 100%
         var sSafe = Math.max(0, sUnknown - Math.max(0, sm.pos));
-        setWinRate(sUnknown > 0 ? sSafe / sUnknown : 1, sUnknown, sMineLeft, sDesc);
+        setWinRate(sUnknown > 0 ? sSafe / sUnknown : 1, sUnknown, sMineLeft, sDesc, sUnknown === 0);
         return;
       }
-      if (sJob.trivial) { setWinRate(1, sUnknown, sMineLeft, sDesc); return; }
+      if (sJob.trivial) { setWinRate(1, sUnknown, sMineLeft, sDesc, true); return; }
       var sEntry = {
         token: wrToken, game: game, job: sJob, desc: sDesc,
         guessN: sUnknown, mineLeftN: sMineLeft,
-        target: 48, start: Date.now() // 正反雷单局模拟更重，目标样本数减半
+        target: 72, start: Date.now() // 正反雷单局模拟更重，目标样本数适度降低
       };
       wrJob = sEntry;
       var stS, tS = Date.now();
       do {
         stS = sJob.run(1);
-      } while (stS.samples < 24 && Date.now() - tS < WR_SYNC_MS);
+      } while (stS.samples < 20 && Date.now() - tS < WR_SYNC_MS);
       setWinRate(wrDisplayRate(stS), sUnknown, sMineLeft, sDesc);
       if (stS.samples < WR_TARGET) scheduleWinRateStep();
       else wrJob = null;
@@ -1403,7 +1433,7 @@
         Math.max(0, (mix.triple || 0) - flagMix.triple);
       var mixGuess = Math.max(0, game.N - revealed - validFlags);
       var mixRate = mixGuess > 0 ? Math.max(0, mixGuess - mixLeft) / mixGuess : 1;
-      setWinRate(mixRate, mixGuess, mixLeft, '待猜 ' + mixGuess + ' 格 · ' + mixLeft + ' 雷格');
+      setWinRate(mixRate, mixGuess, mixLeft, '待猜 ' + mixGuess + ' 格 · ' + mixLeft + ' 雷格', mixGuess === 0);
       return;
     }
 
@@ -1418,7 +1448,7 @@
       mineLeftN = Math.max(0, r.minesLeft);
       // 没有待猜格 / 剩余未知格全是雷 / 没有未确定雷 → 必然已可通关
       if (guessN === 0 || mineLeftN === 0 || mineLeftN >= guessN) {
-        setWinRate(1, guessN, mineLeftN);
+        setWinRate(1, guessN, mineLeftN, undefined, true);
         return;
       }
     } else {
@@ -1426,12 +1456,12 @@
       guessN = Math.max(0, game.N - revealed - validFlags);
       mineLeftN = Math.max(0, game.mines - validFlags);
       var safeN = Math.max(0, guessN - mineLeftN);
-      setWinRate(guessN > 0 ? safeN / guessN : 1, guessN, mineLeftN);
+      setWinRate(guessN > 0 ? safeN / guessN : 1, guessN, mineLeftN, undefined, guessN === 0);
       return;
     }
 
     // 无猜模式：布局保证从首击起可纯逻辑通关，后续翻开的格只会增加一致线索，必胜率即 100%
-    if (game.noGuess) { setWinRate(1, guessN, mineLeftN); return; }
+    if (game.noGuess) { setWinRate(1, guessN, mineLeftN, undefined, true); return; }
 
     var job = null;
     try {
@@ -1446,10 +1476,10 @@
     if (!job || !job.ok) {
       // 极端复杂局面估算器不可用：退回按未知格安全比例的保守估计（不虚报 100%）
       var safeN2 = Math.max(0, guessN - mineLeftN);
-      setWinRate(guessN > 0 ? safeN2 / guessN : 1, guessN, mineLeftN);
+      setWinRate(guessN > 0 ? safeN2 / guessN : 1, guessN, mineLeftN, undefined, guessN === 0);
       return;
     }
-    if (job.trivial) { setWinRate(1, guessN, mineLeftN); return; }
+    if (job.trivial) { setWinRate(1, guessN, mineLeftN, undefined, true); return; }
 
     var entry = {
       token: wrToken, game: game, job: job,
@@ -1462,7 +1492,7 @@
     var st;
     do {
       st = job.run(1);
-    } while (st.samples < 24 && Date.now() - t0 < WR_SYNC_MS);
+    } while (st.samples < 32 && Date.now() - t0 < WR_SYNC_MS);
     setWinRate(wrDisplayRate(st), guessN, mineLeftN);
     if (st.samples < WR_TARGET) scheduleWinRateStep();
     else wrJob = null;
@@ -1701,17 +1731,17 @@
     challengeRunRecorded = !!m.recorded;
   }
 
-  /** 闯关模式关卡配置：棋盘尺寸固定，雷格数随关卡线性增长 */
+  /** 闯关模式关卡配置：棋盘尺寸固定，雷格数随关卡缓增（前期平缓，约 46 关后才逼近上限） */
   function infiniteConfig(level) {
     var b = infiniteBase || currentConfig();
     var N = b.rows * b.cols;
     var baseCells = Math.max(1, b.mineCells || b.mines);
-    var step = Math.max(1, Math.round(baseCells * 0.06));
     // 无猜布局可稳定生成到约 38% 密度；开启无猜时后期关卡用更高上限，
     // 其余模式仍维持三成左右，避免高密度导致体验下降。
     var capRatio = (settings.noGuess && !settings.multiMine && !settings.hellMode) ? 0.36 : 0.32;
     var maxCells = Math.max(baseCells, Math.floor(N * capRatio));
-    var cells = Math.min(maxCells, baseCells + (level - 1) * step);
+    var t = Math.min(1, Math.max(0, level - 1) / 46);
+    var cells = Math.min(maxCells, baseCells + Math.ceil((maxCells - baseCells) * Math.pow(t, 1.45)));
     var cfg = {};
     Object.keys(b).forEach(function (k) { cfg[k] = b[k]; });
     cfg.key = challengeKey();
@@ -2571,11 +2601,14 @@
           '<span class="rank__no' + (idx < 3 ? ' is-' + (idx + 1) : '') + '">' + (idx + 1) + '</span>' +
           '<span class="rank__time">' + fmtTimePrecise(r.t) + '</span>' +
           '<span class="rank__meta">' +
-            (r.hm ? '<span class="m-chip m-chip--danger">地狱</span>' : (r.mm ? '<span class="m-chip m-chip--accent">复雷</span>' : (r.sm ? '<span class="m-chip m-chip--accent">正反</span>' : (r.gm ? '<span class="m-chip m-chip--accent">纯猜</span>' : (r.ng ? '<span class="m-chip m-chip--success">无猜</span>' : ''))))) +
-            (!r.hm && r.zt ? '<span class="m-chip m-chip--xs">零容错</span>' : '') +
-            (!r.hm && r.sp ? '<span class="m-chip m-chip--xs">速战</span>' : '') +
-            (r.lv ? '<span class="m-chip m-chip--xs">第 ' + r.lv + ' 关</span>' : '') +
-            fmtDate(r.at) + '</span>' +
+            '<span class="rank__chips">' +
+              (r.hm ? '<span class="m-chip m-chip--danger">地狱</span>' : (r.mm ? '<span class="m-chip m-chip--accent">复雷</span>' : (r.sm ? '<span class="m-chip m-chip--accent">正反</span>' : (r.gm ? '<span class="m-chip m-chip--accent">纯猜</span>' : (r.ng ? '<span class="m-chip m-chip--success">无猜</span>' : ''))))) +
+              (!r.hm && r.zt ? '<span class="m-chip m-chip--xs">零容错</span>' : '') +
+              (!r.hm && r.sp ? '<span class="m-chip m-chip--xs">速战</span>' : '') +
+              (r.lv ? '<span class="m-chip m-chip--xs">第 ' + r.lv + ' 关</span>' : '') +
+            '</span>' +
+            '<span class="rank__date">' + fmtDate(r.at) + '</span>' +
+          '</span>' +
           '</div>';
       });
     }
@@ -3054,13 +3087,21 @@
     window.addEventListener('pagehide', autosave);
     window.addEventListener('beforeunload', autosave);
 
-    // 尺寸自适应
-    if (window.ResizeObserver) {
-      new ResizeObserver(function () { layoutBoard(); }).observe($('board-area'));
-    } else {
-      window.addEventListener('resize', layoutBoard);
+    // 尺寸自适应：拖窗期间做尾沿防抖，待窗口尺寸稳定后再统一重算一次，
+    // 避免中间帧的滚动条/容器抖动被反复放大成棋盘抽搐
+    function scheduleBoardLayout() {
+      clearTimeout(boardResizeTimer);
+      boardResizeTimer = setTimeout(function () {
+        boardResizeTimer = 0;
+        layoutBoard(false);
+      }, 90);
     }
-    window.addEventListener('orientationchange', function () { setTimeout(layoutBoard, 200); });
+    if (window.ResizeObserver) {
+      new ResizeObserver(scheduleBoardLayout).observe($('board-area'));
+    } else {
+      window.addEventListener('resize', scheduleBoardLayout);
+    }
+    window.addEventListener('orientationchange', function () { setTimeout(function () { layoutBoard(true); }, 200); });
 
     // 系统主题变化
     if (window.matchMedia) {
@@ -3074,24 +3115,43 @@
   function askRestart() {
     if (!game) return;
     if (advanceChallenge()) return;
-    if (settings.infiniteMode && infiniteActive) {
-      if (game.generated) {
-        lastMine = game.mine.slice();
-        lastBoard = { rows: game.rows, cols: game.cols, mine: game.mine.slice() };
+    // 所有模式统一快照当前雷区，供「保留雷局」复用（含已套用雷局但尚未首击的局）
+    var hasLayout = !!game.generated;
+    if (!hasLayout && game.mine) {
+      for (var i = 0; i < game.N; i++) {
+        if (game.mine[i]) { hasLayout = true; break; }
       }
-      confirmDialog({
+    }
+    if (hasLayout) {
+      lastMine = game.mine.slice();
+      lastBoard = { rows: game.rows, cols: game.cols, mine: game.mine.slice() };
+    }
+    if (settings.infiniteMode && infiniteActive) {
+      var challengeOpts = {
         title: '重新开始本关？', text: '可选择保留当前雷布局，或重新排雷。',
-        okText: '重新排雷', altText: '保留雷局', danger: true
-      }).then(function (v) {
+        okText: '重新排雷', danger: true
+      };
+      if (hasLayout) challengeOpts.altText = '保留雷局';
+      confirmDialog(challengeOpts).then(function (v) {
         if (v !== true && v !== 'alt') return;
         Store.clearSave();
         startInfiniteLevel(infiniteLevel, v === 'alt');
       });
       return;
     }
-    if (game.status === 'playing' && game.revealedCount() > 0) {
-      confirmDialog({ title: '重新开始？', text: '当前对局将被放弃，且不计入统计。', okText: '重新开始', danger: true })
-        .then(function (ok) { if (ok) { Store.clearSave(); startNewGame(); } });
+    if (hasLayout || (game.status === 'playing' && game.revealedCount() > 0)) {
+      var opts = {
+        title: '重新开始？',
+        text: hasLayout
+          ? '可选择保留当前雷布局，或重新排雷。当前对局将被放弃，且不计入统计。'
+          : '当前对局将被放弃，且不计入统计。',
+        okText: '重新排雷', danger: true
+      };
+      if (hasLayout) opts.altText = '保留雷局';
+      confirmDialog(opts).then(function (v) {
+        if (v === true) { Store.clearSave(); startNewGame(); }
+        else if (v === 'alt') { Store.clearSave(); startReplayGame(); }
+      });
     } else {
       Store.clearSave();
       startNewGame();

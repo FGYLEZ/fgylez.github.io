@@ -2234,16 +2234,23 @@
     /* ---- 7) 在采样雷区上模拟玩家策略：先推理，受阻时踩含雷概率最低的格 ---- */
     const totalSafe = N - totalMines;
     const baseSimSt = new Uint8Array(N); // 0 未知 / 1 已翻开 / 2 已知雷 / 3 推定为安全待翻开
-    let baseRevealed = 0, baseKnownMines = 0, baseUnknown = 0;
+    const basePendingSafe = new Int32Array(N);
+    let baseRevealed = 0, baseKnownMines = 0, baseUnknown = 0, basePendingCount = 0;
     for (let i = 0; i < N; i++) {
       if (st[i] === 1) { baseSimSt[i] = 1; baseRevealed++; }
       else if (st[i] === 2) { baseSimSt[i] = 2; baseKnownMines++; }
       else if (st[i] === 0) baseUnknown++;
     }
     for (let i = 0; i < N; i++) {
-      if (baseSimSt[i] === 0 && fixed[i] === 1) {
+      if (baseSimSt[i] !== 0) continue;
+      if (fixed[i] === 1) {
         baseSimSt[i] = 2;
         baseKnownMines++;
+        baseUnknown--;
+      } else if (fixed[i] === -1) {
+        // 可见数字已逻辑推出的必安全格：模拟玩家实际翻开它们，其数字也要进入后续约束
+        baseSimSt[i] = 3;
+        basePendingSafe[basePendingCount++] = i;
         baseUnknown--;
       }
     }
@@ -2260,7 +2267,7 @@
     let revealedCount = 0, knownMineCount = 0, unknownRem = 0, pendingCount = 0, simClueCount = 0;
 
     function markSafe(v) {
-      if (simSt[v] === 0) { simSt[v] = 3; pendingSafe[pendingCount++] = v; }
+      if (simSt[v] === 0) { simSt[v] = 3; pendingSafe[pendingCount++] = v; unknownRem--; }
     }
     function setMine(v) {
       if (simSt[v] === 0) { simSt[v] = 2; knownMineCount++; unknownRem--; }
@@ -2791,7 +2798,8 @@
       revealedCount = baseRevealed;
       knownMineCount = baseKnownMines;
       unknownRem = baseUnknown;
-      pendingCount = 0;
+      pendingCount = basePendingCount;
+      for (let k = 0; k < basePendingCount; k++) pendingSafe[k] = basePendingSafe[k];
       simClueCount = baseClueCount;
       for (let k = 0; k < baseClueCount; k++) simClueList[k] = baseClueList[k];
       if (revealedCount >= totalSafe) return true;
@@ -3680,6 +3688,66 @@
   }
 
   /** 正反雷局面的观感评分：越少抵消 0（假空白）、越自然的首击展开与负数字分布越好 */
+  /**
+   * 直线雷带惩罚：同号连续 3 格以上，以及相邻两条平行线上正/反雷各连续 3~4 格的「双色条带」。
+   * 覆盖水平、垂直与两种对角线方向。
+   */
+  function signedLinePenalty(mine, rows, cols, hot) {
+    let pen = 0;
+    const dirs = [
+      [0, 1, rows],
+      [1, 0, cols],
+      [1, 1, rows + cols - 1],
+      [1, -1, rows + cols - 1]
+    ];
+    for (let d = 0; d < dirs.length; d++) {
+      const dr = dirs[d][0], dc = dirs[d][1], lines = dirs[d][2];
+      const posRuns = [], negRuns = [];
+      for (let ln = 0; ln < lines; ln++) {
+        let r0, c0;
+        if (dr === 0) { r0 = ln; c0 = 0; }
+        else if (ln < cols) { r0 = 0; c0 = dc === 1 ? ln : cols - 1 - ln; }
+        else { r0 = ln - cols + 1; c0 = dc === 1 ? 0 : cols - 1; }
+        let b = 0;
+        while (true) {
+          const r = r0 + dr * b, c = c0 + dc * b;
+          if (r < 0 || r >= rows || c < 0 || c >= cols) break;
+          const v = mine[r * cols + c];
+          if (v !== 1 && v !== -1) { b++; continue; }
+          let e = b + 1;
+          while (true) {
+            const rr = r0 + dr * e, cc = c0 + dc * e;
+            if (rr < 0 || rr >= rows || cc < 0 || cc >= cols) break;
+            if (mine[rr * cols + cc] !== v) break;
+            e++;
+          }
+          const len = e - b;
+          if (len >= 3) {
+            pen += (len - 2) * (len - 2) * 1.5;
+            (v === 1 ? posRuns : negRuns).push({ line: ln, from: b, to: e - 1 });
+            if (hot) for (let k = b; k < e; k++) {
+              const rr = r0 + dr * k, cc = c0 + dc * k;
+              hot.push(rr * cols + cc);
+            }
+          }
+          b = e;
+        }
+      }
+      // 相邻平行线上的异号长条（双色平行雷带）额外重罚
+      for (let a = 0; a < posRuns.length; a++) {
+        const A = posRuns[a];
+        for (let b = 0; b < negRuns.length; b++) {
+          const B = negRuns[b];
+          const dist = Math.abs(A.line - B.line);
+          if (dist > 2) continue;
+          const overlap = Math.min(A.to, B.to) - Math.max(A.from, B.from) + 1;
+          if (overlap >= 2) pen += (overlap - 1) * (dist === 1 ? 9.0 : 4.0);
+        }
+      }
+    }
+    return pen;
+  }
+
   function signedBoardScore(mine, rows, cols, start, nb, N, pos, neg, pool, buf) {
     const adj = buf.adj, hasAdj = buf.hasAdj, open = buf.open;
     adj.fill(0); hasAdj.fill(0); open.fill(0);
@@ -3693,6 +3761,7 @@
     }
     const flood = signedFlood(mine, adj, nb, open, start);
     const rectPen = N <= 300 ? floodRectPenalty(rows, cols, open, 1) * 1.1 : 0;
+    const linePen = signedLinePenalty(mine, rows, cols) * Math.max(0.4, 1 - (pos + neg) / N * 1.4);
     let fakeZero = 0, negClues = 0, extreme = 0;
     for (let i = 0; i < N; i++) {
       if (adj[i] === 0 && hasAdj[i]) fakeZero++;
@@ -3717,7 +3786,7 @@
     if (flood < minFlood) s += (minFlood - flood) * 2.0;
     const negTarget = Math.max(2, Math.min(neg * 1.6, N * 0.12));
     s += Math.max(0, negTarget - negClues);
-    s += pairs * 0.45 + extreme * 0.8 + rectPen;
+    s += pairs * 0.45 + extreme * 0.8 + rectPen + linePen;
     return s;
   }
 
@@ -3785,7 +3854,7 @@
       const sc = signedBoardScore(cand, rows, cols, start, nb, N, pos, neg, pool, buf);
       if (sc < bestScore) { best.set(cand); bestScore = sc; }
     }
-    const steps = N <= 100 ? 140 : (N <= 500 ? 110 : 70);
+    const steps = N <= 100 ? 140 : (N <= 500 ? 120 : 120);
     for (let s = 0; s < steps; s++) {
       cand.set(best);
       posCells.length = 0; negCells.length = 0; emptyCells.length = 0;
@@ -3795,8 +3864,26 @@
         else if (cand[c] === -1) negCells.push(c);
         else emptyCells.push(c);
       }
+      const lineHot = [];
+      if (rng() < 0.32) signedLinePenalty(cand, rows, cols, lineHot);
       const r = rng();
-      if (r < 0.40 && posCells.length && negCells.length) {
+      if (lineHot.length && rng() < 0.75) {
+        // 定向破线：从连续 3 格以上的雷带中挑一格搬走或对调符号
+        const a = lineHot[Math.floor(rng() * lineHot.length)];
+        if (emptyCells.length && rng() < 0.55) {
+          const b = emptyCells[Math.floor(rng() * emptyCells.length)];
+          cand[b] = cand[a]; cand[a] = 0;
+        } else if (cand[a] === 1 && negCells.length) {
+          const b = negCells[Math.floor(rng() * negCells.length)];
+          cand[a] = -1; cand[b] = 1;
+        } else if (cand[a] === -1 && posCells.length) {
+          const b = posCells[Math.floor(rng() * posCells.length)];
+          cand[a] = 1; cand[b] = -1;
+        } else if (emptyCells.length) {
+          const b = emptyCells[Math.floor(rng() * emptyCells.length)];
+          cand[b] = cand[a]; cand[a] = 0;
+        }
+      } else if (r < 0.40 && posCells.length && negCells.length) {
         const a = posCells[Math.floor(rng() * posCells.length)];
         const b = negCells[Math.floor(rng() * negCells.length)];
         cand[a] = -1; cand[b] = 1;

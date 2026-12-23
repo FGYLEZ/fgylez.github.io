@@ -151,7 +151,7 @@
             </button>
             <button class="m-item m-item--press" role="switch" data-setting="signedMine" aria-checked="false">
               <div class="m-item__main">
-                <div class="m-item__title">正反雷模式<span class="m-chip m-chip--accent m-chip--xs">稍难</span></div>
+                <div class="m-item__title">正反雷模式<span class="m-chip m-chip--accent m-chip--xs">较难</span></div>
                 <div class="m-item__sub" id="signedmine-sub">正雷 +1、反雷 −1；反雷可翻开封印，插旗即负</div>
               </div>
               <span class="m-switch" aria-checked="false"></span>
@@ -486,7 +486,8 @@
       <div class="m-about" id="about-card">
         <b>扫雷Pro</b>
         <span>MinesweeperPro</span>
-        <span class="m-about__ver">版本 V1.5.2</span>
+        <span class="m-about__ver">游戏版本 V1.5.3</span>
+        <span class="m-about__ver m-about__engine">MSP引擎版本 V2.1</span>
       </div>
 
       <div id="dev-wrap" hidden>
@@ -683,7 +684,7 @@
               <li><b>轻点翻开</b><span>翻开未标记的格子；数字 = 周围 8 格（含对角）雷数之和，空白格自动连锁展开。首次点击保证安全，通常连带周围一圈无雷。</span></li>
               <li><b>长按 / 右键</b><span>长按约 0.36 秒或右键循环标记：经典为「旗 → 问号 → 清除」；开启三色旗为「1 雷旗 → 2 雷旗 → 3 雷旗 → 问号 → 清除」。</span></li>
               <li><b>点数字（和弦）</b><span>单击已翻开的数字，若周围旗数（复雷按旗面数字之和）正好等于该数字，自动翻开周围 8 格其余未翻格。<em>若插错旗，则可能直接踩雷判负</em>；正反雷模式禁用和弦。</span></li>
-              <li><b>插旗 0 容错</b><span>开启后插错旗（插在无雷格、正反雷插在反雷上、或三色旗数字不符）会立即全盘爆炸；关闭时错旗不会立刻判负，但和弦或结算时仍可能踩雷。</span></li>
+              <li><b>插旗 0 容错</b><span>开启后插错旗（插在无雷格、正反雷插在反雷上）会立即全盘爆炸；关闭时错旗不会立刻判负，但和弦或结算时仍可能踩雷。</span></li>
             </ul>
           </section>
           <section class="formula-card formula-card--wide">
@@ -707,8 +708,8 @@
             <h4>经典 / 无猜 / 纯猜</h4>
             <ul class="formula-rules">
               <li><b>经典</b><span>一格 0 或 1 颗雷，数字是周围 8 格雷数之和。</span></li>
-              <li><b>无猜模式</b><span>优化布局，全程只靠逻辑推理即可通关，无需赌猜；雷占比过高时部分配置不支持。</span></li>
-              <li><b>纯猜模式</b><span>与无猜相反，刻意增加必须猜测的格子，适合追求刺激。</span></li>
+              <li><b>无猜模式</b><span>优化布局，减少过程中的二选一、多选一等蒙猜场景，不保证绝对有效；雷占比过高时部分配置不支持。</span></li>
+              <li><b>纯猜模式</b><span>与无猜相反，刻意增加必须猜测的格子，不是受虐狂的别开。</span></li>
             </ul>
           </section>
           <section class="formula-card formula-card--wide">
@@ -725,7 +726,7 @@
             <ul class="formula-rules">
               <li><b>正雷 +1</b><span>雷图标右下角红色 +，只能插旗标记；翻到即踩雷判负。</span></li>
               <li><b>反雷 −1</b><span>雷图标右下角蓝色 −，<em>可以翻开</em>并播放封印动画，不判负；但<em>插旗会立即判负</em>。</span></li>
-              <li><b>数字与配色</b><span>数字 = 周围正雷与反雷的有符号之和；−1～−8 每种负数各有独立配色，不与正数冲突。</span></li>
+              <li><b>数字</b><span>数字 = 周围正雷与反雷的雷数之和，正雷计 1，反雷计 -1.</span></li>
               <li><b>空格 ≠ 0</b><span>周围确实无雷才是空白格；正雷与反雷相互抵消得到的 0 才显示为灰色数字 0。</span></li>
               <li><b>限制与计数</b><span>禁用和弦与自动插旗；HUD 分开显示正雷、反雷剩余数；自定义模式可分别设定正雷与反雷数量（正雷须多于反雷且合计不超容量）。</span></li>
             </ul>
@@ -736,8 +737,8 @@
               <li><b>闯关模式</b><span>逐关提升难度，999 关封顶；失败记上一关，通关后可进入下一关。</span></li>
               <li><b>速战速决</b><span>开局倒计时，翻开安全格即重置，归零全爆；可选 10 / 20 / 30 秒。</span></li>
               <li><b>地狱模式</b><span>强制三色旗 + 插旗 0 容错 + 20 秒速战，任意棋盘可用。</span></li>
-              <li><b>自动插旗</b><span>「轮椅」辅助：翻开安全格后自动标记可逻辑推出的雷；正反雷模式下禁用。</span></li>
-              <li><b>开发者模式</b><span>可查看 / 编辑雷区与跳关，用于调试和自定义练习，不影响正常玩法。</span></li>
+              <li><b>自动插旗</b><span>翻开安全格后自动标记可逻辑推出的雷；正反雷模式下禁用。</span></li>
+              <li><b>开发者模式</b><span>可查看 / 编辑雷区、一键插旗 / 翻开安全格与跳关，用于调试和自定义练习。</span></li>
             </ul>
           </section>
         </div>
