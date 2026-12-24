@@ -81,7 +81,7 @@
         <div class="home-col home-col--side">
           <!-- 自定义（仅在选中「自定义」时展开） -->
           <div id="custom-wrap" hidden>
-            <h2 class="m-section">自定义棋盘</h2>
+            <h2 class="m-section">自定义雷区</h2>
             <div class="m-card" id="custom-card">
               <div class="m-slider-row">
                 <div class="m-slider-head"><span>行数<small>1 – 24</small></span><b id="val-rows">12</b></div>
@@ -131,14 +131,14 @@
             <button class="m-item m-item--press" role="switch" data-setting="noGuess" aria-checked="false">
               <div class="m-item__main">
                 <div class="m-item__title">无猜模式<span class="m-chip m-chip--success m-chip--xs">推荐</span></div>
-                <div class="m-item__sub" id="noguess-sub">优化布局，尽量让你不需要碰运气</div>
+                <div class="m-item__sub" id="noguess-sub">优化布局，减少蒙猜格</div>
               </div>
               <span class="m-switch" aria-checked="false"></span>
             </button>
             <button class="m-item m-item--press" role="switch" data-setting="guessMode" aria-checked="false">
               <div class="m-item__main">
                 <div class="m-item__title">纯猜模式</div>
-                <div class="m-item__sub" id="guessmode-sub">优化布局，让必须猜的格子更多，受虐狂可以开</div>
+                <div class="m-item__sub" id="guessmode-sub">与无猜相反，劣化布局，增加蒙猜格</div>
               </div>
               <span class="m-switch" aria-checked="false"></span>
             </button>
@@ -151,7 +151,7 @@
             </button>
             <button class="m-item m-item--press" role="switch" data-setting="signedMine" aria-checked="false">
               <div class="m-item__main">
-                <div class="m-item__title">正反雷模式<span class="m-chip m-chip--accent m-chip--xs">较难</span></div>
+                <div class="m-item__title">正反雷模式<span class="m-chip m-chip--accent m-chip--xs">高难</span></div>
                 <div class="m-item__sub" id="signedmine-sub">正雷 +1、反雷 −1；反雷可翻开封印，插旗即负</div>
               </div>
               <span class="m-switch" aria-checked="false"></span>
@@ -159,7 +159,7 @@
             <button class="m-item m-item--press" role="switch" data-setting="zeroTolerance" aria-checked="false">
               <div class="m-item__main">
                 <div class="m-item__title">插旗 0 容错</div>
-                <div class="m-item__sub" id="zerotolerance-sub">旗子插错，所有雷立即爆炸</div>
+                <div class="m-item__sub" id="zerotolerance-sub">旗帜插到安全格，所有雷立即爆炸</div>
               </div>
               <span class="m-switch" aria-checked="false"></span>
             </button>
@@ -173,7 +173,7 @@
             <button class="m-item m-item--press" role="switch" data-setting="infiniteMode" aria-checked="false">
               <div class="m-item__main">
                 <div class="m-item__title">闯关模式</div>
-                <div class="m-item__sub" id="infinitemode-sub">逐关上难度，999 关封顶</div>
+                <div class="m-item__sub" id="infinitemode-sub">难度 1→999 线性均匀增长</div>
               </div>
               <span class="m-switch" aria-checked="false"></span>
             </button>
@@ -451,8 +451,8 @@
         <p class="m-hint">界面材质</p>
         <div class="appearance-frame">
           <div class="m-seg" id="skin-seg">
-            <button class="m-seg__btn" data-skin="default" data-qg-tab aria-selected="true">默认主题</button>
-            <button class="m-seg__btn" data-skin="glass" data-qg-tab aria-selected="false">液态玻璃</button>
+            <button class="m-seg__btn" data-skin="default" data-qg-tab aria-selected="true">简约</button>
+            <button class="m-seg__btn" data-skin="glass" data-qg-tab aria-selected="false">质感</button>
           </div>
         </div>
       </div>
@@ -486,8 +486,8 @@
       <div class="m-about" id="about-card">
         <b>扫雷Pro</b>
         <span>MinesweeperPro</span>
-        <span class="m-about__ver">游戏版本 V1.5.3</span>
-        <span class="m-about__ver m-about__engine">MSP引擎版本 V2.1</span>
+        <span class="m-about__ver">游戏版本 V1.5.4</span>
+        <span class="m-about__ver m-about__engine">MSP引擎版本 V2.2</span>
       </div>
 
       <div id="dev-wrap" hidden>
@@ -659,6 +659,60 @@
             </div>
             <p>外侧两格安全</p>
           </section>
+          <section class="formula-card">
+            <h4>贴墙 2-3-2</h4>
+            <div class="f-wall"></div>
+            <div class="f-demo" style="--cols:4">
+              <span class="f-num">2</span><span class="f-num">3</span><span class="f-num">2</span><span class="f-safe">✓</span>
+              <span class="f-mine">✦</span><span class="f-mine">✦</span><span class="f-mine">✦</span><span class="f-safe">✓</span>
+            </div>
+            <p>三个数字下方全是雷，外侧安全</p>
+          </section>
+          <section class="formula-card">
+            <h4>贴墙 1-2-1-2-1</h4>
+            <div class="f-wall"></div>
+            <div class="f-demo" style="--cols:6">
+              <span class="f-num">1</span><span class="f-num">2</span><span class="f-num">1</span><span class="f-num">2</span><span class="f-num">1</span><span class="f-safe">✓</span>
+              <span class="f-mine">✦</span><span class="f-safe">✓</span><span class="f-mine">✦</span><span class="f-safe">✓</span><span class="f-mine">✦</span><span class="f-safe">✓</span>
+            </div>
+            <p>第 1、3、5 格下方是雷，其余安全</p>
+          </section>
+          <section class="formula-card">
+            <h4>贴墙 1-2-3-2-1</h4>
+            <div class="f-wall"></div>
+            <div class="f-demo" style="--cols:6">
+              <span class="f-num">1</span><span class="f-num">2</span><span class="f-num">3</span><span class="f-num">2</span><span class="f-num">1</span><span class="f-safe">✓</span>
+              <span class="f-safe">✓</span><span class="f-mine">✦</span><span class="f-mine">✦</span><span class="f-mine">✦</span><span class="f-safe">✓</span><span class="f-safe">✓</span>
+            </div>
+            <p>中间三格下方是雷，两端安全</p>
+          </section>
+          <section class="formula-card">
+            <h4>贴墙 1-2-2-2-1</h4>
+            <div class="f-wall"></div>
+            <div class="f-demo" style="--cols:6">
+              <span class="f-num">1</span><span class="f-num">2</span><span class="f-num">2</span><span class="f-num">2</span><span class="f-num">1</span><span class="f-safe">✓</span>
+              <span class="f-unknown">·</span><span class="f-unknown">·</span><span class="f-mine">✦</span><span class="f-unknown">·</span><span class="f-unknown">·</span><span class="f-safe">✓</span>
+            </div>
+            <p>正中间第 3 格下方必是雷</p>
+          </section>
+          <section class="formula-card">
+            <h4>贴角 2-2</h4>
+            <div class="f-wall"></div>
+            <div class="f-demo" style="--cols:3">
+              <span class="f-num">2</span><span class="f-num">2</span><span class="f-safe">✓</span>
+              <span class="f-mine">✦</span><span class="f-mine">✦</span><span class="f-safe">✓</span>
+            </div>
+            <p>贴左上角时下方两格是雷，右侧安全</p>
+          </section>
+          <section class="formula-card formula-card--wide">
+            <h4>通用推导与收尾公式</h4>
+            <ul class="formula-rules">
+              <li><b>集合减法 A−B</b><span>若数字 A 的未知邻格包含数字 B 的未知邻格，则 A−B 颗雷只落在差集 A\B；差集全满即全雷、耗尽即全安全</span></li>
+              <li><b>全局剩余计数</b><span>剩余雷 = 总雷 − 已插旗 − 已翻开雷；未知安全格 = 未知格数 − 剩余雷，适合中后期收尾</span></li>
+              <li><b>和弦展开条件</b><span>数字 N − 已插旗数 = 0 时，其余未翻邻格全安全；复雷用旗面数字之和替代旗数，正反雷禁用和弦</span></li>
+              <li><b>概率基线公式</b><span>无确定解时 P(单格为雷) ≈ 剩余雷 / 未知格；精确概率 = 含该格的合法布雷方案数 / 全部合法方案数</span></li>
+            </ul>
+          </section>
         </div>
       </div>
       <div class="m-dialog__actions">
@@ -734,7 +788,7 @@
           <section class="formula-card formula-card--wide">
             <h4>其他玩法开关</h4>
             <ul class="formula-rules">
-              <li><b>闯关模式</b><span>逐关提升难度，999 关封顶；失败记上一关，通关后可进入下一关。</span></li>
+              <li><b>闯关模式</b><span>难度从第 1 关到第 999 关线性均匀增长；失败记上一关，通关后可进入下一关。</span></li>
               <li><b>速战速决</b><span>开局倒计时，翻开安全格即重置，归零全爆；可选 10 / 20 / 30 秒。</span></li>
               <li><b>地狱模式</b><span>强制三色旗 + 插旗 0 容错 + 20 秒速战，任意棋盘可用。</span></li>
               <li><b>自动插旗</b><span>翻开安全格后自动标记可逻辑推出的雷；正反雷模式下禁用。</span></li>

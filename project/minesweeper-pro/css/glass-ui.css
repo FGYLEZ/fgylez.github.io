@@ -416,6 +416,16 @@ html[data-skin="glass"] .qg-host.qg-tabs > .qg-lens.qg-base {
   opacity: 0 !important;
 }
 
+/* 速战速决倒计时选择框：启用组件库 base 镜片绘制胶囊底衬，与内部按钮同形 */
+html[data-skin="glass"] #speed-seg > .qg-lens.qg-base {
+  opacity: 1 !important;
+  background: var(--g-fill) !important;
+  border: 1px solid var(--g-stroke);
+  box-shadow: inset 0 1px 0 var(--g-highlight), var(--g-shadow);
+  -webkit-backdrop-filter: var(--g-frost);
+  backdrop-filter: var(--g-frost);
+}
+
 html[data-skin="glass"] .qg-host.qg-tabs > .qg-lens.qg-pill {
   background: var(--pill-bg, var(--g-primary-glass)) !important;
   border: 1px solid var(--pill-border, var(--g-crystal-edge));

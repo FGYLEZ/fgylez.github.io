@@ -3962,20 +3962,24 @@
     const rows = ctx.rows, cols = ctx.cols;
 
     let nInM = 0, nInS = 0, nOutM = 0, nOutS = 0;
-    for (let i = 0; i < N; i++) {
-      if (state[i] !== 0 || zoneMask[i]) continue;
-      const isMine = mine[i] === 1;
-      if (inFront[i] === 1) {
-        if (isMine) inM[nInM++] = i; else inS[nInS++] = i;
-      } else {
-        if (isMine) outM[nOutM++] = i; else outS[nOutS++] = i;
+    function collect() {
+      nInM = nInS = nOutM = nOutS = 0;
+      for (let i = 0; i < N; i++) {
+        if (state[i] !== 0 || zoneMask[i]) continue;
+        const isMine = mine[i] === 1;
+        if (inFront[i] === 1) {
+          if (isMine) inM[nInM++] = i; else inS[nInS++] = i;
+        } else {
+          if (isMine) outM[nOutM++] = i; else outS[nOutS++] = i;
+        }
       }
     }
-    const nUnknown = nInM + nInS + nOutM + nOutS;
+    collect();
 
-    // 局部破局：从残余未定格出发，与附近格（含已确定区域）交换一颗雷，
-    // 改变周围线索以打破「同签名」对称歧义
+    // 局部破局：从残余未定格出发，与附近待定格交换一颗雷，
+    // 改变周围线索以打破「同签名」对称歧义；不改变总雷数或已确定区域
     function tryLocalSwap() {
+      const nUnknown = nInM + nInS + nOutM + nOutS;
       if (nUnknown === 0) return false;
       const idx = Math.floor(rng() * nUnknown);
       let anchor;
@@ -3993,7 +3997,7 @@
         const r = ar + dr, c = ac + dc;
         if (r < 0 || r >= rows || c < 0 || c >= cols) continue;
         const q = r * cols + c;
-        if (zoneMask[q]) continue;
+        if (zoneMask[q] || state[q] !== 0) continue;
         if (anchorMine) {
           if (mine[q] === 1) continue;
           mine[anchor] = 0; mine[q] = 1;
@@ -4009,10 +4013,11 @@
       return false;
     }
 
+    const nUnknown = nInM + nInS + nOutM + nOutS;
     const pLocal = nUnknown <= 48 ? 0.45 : 0.12;
     let moved = 0;
     for (let t = 0; t < k; t++) {
-      if (rng() < pLocal && tryLocalSwap()) { moved++; continue; }
+      if (rng() < pLocal && tryLocalSwap()) { collect(); moved++; continue; }
       const canRemove = nInM > 0 && nOutS > 0;
       const canAdd = nInS > 0 && nOutM > 0;
       if (!canRemove && !canAdd) break;
@@ -4162,6 +4167,12 @@
       return { ok: true, mine: new Uint8Array(N), attempts: 0, ms: 0, reason: 'empty' };
     }
 
+    // 密度超上限，或首击邻域覆盖整盘且首击区无法容纳 3×3 核心时，
+    // 首击数字只等于总雷数、无法定位任何雷，数学上不可能无猜可解，直接快速失败
+    if (mines / N > MAX_NOGUESS_DENSITY || (N <= 9 && nb[start].length === N - 1 && N - mines - 9 < 0)) {
+      return { ok: false, mine: null, attempts: 0, ms: 0, reason: 'infeasible' };
+    }
+
     const zoneSet = buildZone(rows, cols, start, mines, nb, rng);
     const zoneMask = new Uint8Array(N);
     zoneSet.forEach(function (i) { zoneMask[i] = 1; });
@@ -4193,8 +4204,10 @@
     let floodMark = 0;
     const CLUMP_LIMIT = 1.05 + Math.max(0, density - 0.30) * 1.0;
     const FLOOD_LIMIT = Math.max(6, Math.floor(N * 0.32));
-    // 小盘更容易围出纯矩形：对首击展开形状设硬阈值，大盘保持原成功率
-    const RECT_LIMIT = N <= 200 ? 4.5 : Infinity;
+    // 所有尺寸均约束首击展开形状；密度越高首击越窄，阈值相应放宽以保证可解率与耗时
+    const RECT_LIMIT = 4.5 + Math.max(0, density - 0.20) * 10 +
+      Math.max(0, density - 0.30) * 40;
+    const shapeDeadline = t0 + Math.min(800, Math.max(150, Math.round(budgetMs * 0.08)));
 
     let bestSolvedMine = null;      // 已求解候选中综合质量最好的布局
     let bestSolvedScore = Infinity;
@@ -4202,9 +4215,11 @@
 
     /** 当前 mine/adj 已可解：检查观感质量，不合格则记为候选 */
     function solvedQualityOK() {
+      // 前期严格筛选观感；极限密度或超过时限后直接接受任何可解布局，避免耗尽预算
+      if (density > 0.36 || Date.now() > shapeDeadline) return true;
       const score = clumpScore(mine, rows, cols, mines, rowCount, colCount, quadCount);
       const floodBig = floodTooBig(adj, start, nb, floodSeen, floodStack, ++floodMark, FLOOD_LIMIT);
-      const rectPen = !floodBig && N <= 300 ? floodRectPenalty(rows, cols, floodSeen, floodMark) : 0;
+      const rectPen = !floodBig ? floodRectPenalty(rows, cols, floodSeen, floodMark) : 0;
       if (score <= CLUMP_LIMIT && !floodBig && rectPen <= RECT_LIMIT) return true;
       const rank = score + (floodBig ? 1 : 0) + rectPen * 0.08;
       if (rank < bestSolvedScore) {
@@ -4372,14 +4387,14 @@
     const swapTouched = new Int32Array(24);
     const grSeen = new Int32Array(N), grStack = new Int32Array(N);
     let grMark = 0;
-    /** 首击展开形状与最小规模扣分（小盘生效，避免首击只开一个小矩形方块） */
+    /** 首击展开形状与最小规模扣分：全尺寸生效，避免首击只开一个小矩形方块 */
     function shapePenalty(a) {
-      if (N > 300) return 0;
       const mark = ++grMark;
       const cnt = floodReach(a, start, nb, grSeen, grStack, mark);
       const target = Math.max(10, Math.min(28, N * 0.20));
       const sizePen = Math.max(0, target - cnt) * 1.2;
-      return floodRectPenalty(rows, cols, grSeen, mark) * 2.2 + sizePen;
+      const rectW = N > 300 ? 1.4 : 2.2;
+      return floodRectPenalty(rows, cols, grSeen, mark) * rectW + sizePen;
     }
 
     const t0 = Date.now();
@@ -4774,7 +4789,10 @@
     if (mode === 'noGuess') {
       const nr = await generateNoGuess({
         rows: rows, cols: cols, mines: mines, start: start, nb: nb, rng: rng,
-        onProgress: o.onProgress, budgetMs: o.budgetMs, maxAttempts: o.maxAttempts
+        onProgress: o.onProgress,
+        // 极限密度（>36%）无猜收敛慢，缩短预算以免用户等待过久
+        budgetMs: o.budgetMs != null ? o.budgetMs : (mines / N > 0.36 ? 2500 : 10000),
+        maxAttempts: o.maxAttempts
       });
       res.attempts = nr.attempts || 0;
       if (nr.ok && nr.mine) {
@@ -4817,8 +4835,9 @@
     const cSeen = new Int32Array(N), cStack = new Int32Array(N);
     const targetFlood = Math.max(8, Math.min(36, N * 0.28));
     let bestMine = fm, bestPen = Infinity, bestFlood = 0;
-    for (let c = 1; c < candN; c++) {
-      const m = placeRandom(N, effMines, zoneSet, rng) || placeRandom(N, effMines, new Set([start]), rng);
+    for (let c = 0; c < candN; c++) {
+      const m = c === 0 ? fm
+        : (placeRandom(N, effMines, zoneSet, rng) || placeRandom(N, effMines, new Set([start]), rng));
       if (!m) break;
       const a = computeAdj(m, nb);
       const mark = c + 1;

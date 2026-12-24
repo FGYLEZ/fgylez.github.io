@@ -213,12 +213,11 @@
       scrollFrame=frameId;
       // 项目定制：滚动时只唤醒可见镜片与 tabs，离屏镜片交给提前预热和滚动结束补刷，
       // 避免每帧唤醒全部实例造成设置页打开/滑动掉帧。
-      const frozen=document.documentElement.classList.contains('qg-scrolling');
       for(const entry of all){
         if(entry.hidden)continue;
         entry.scrollOwner?.(event.target);
         if(entry.type==='tabs')entry.reposition();
-        else if(!frozen)entry.refresh();
+        else entry.refresh();
       }
       return;
     }
@@ -505,8 +504,10 @@
         let positionOnly=false;
         function frame(dt){
           if(dead||m.hidden)return;
-          // 项目定制：滚动期间冻结镜片动画，样式不变、只停动画帧，避免闪屏与掉帧。
-          if(document.documentElement.classList.contains('qg-scrolling'))return;
+          // 项目定制：滚动时只暂停弹簧推进，仍更新位置/尺寸与已绘制镜片，
+          // 避免手机端滚动回来时镜片停留在旧坐标闪一下；正在拖动的组件不受冻结影响。
+          const scrolling=document.documentElement.classList.contains('qg-scrolling')&&!m.dragging;
+          if(scrolling&&!needs)return;
           if(needs){
             needs=false;m.cfg=resolve(type,local);
             if(m.cfg.darkInk==null){
@@ -518,7 +519,9 @@
           // Preview speed affects the spring clock only. Business callbacks stay synchronous.
           if(Number.isFinite(m.cfg.timeScale))dt*=clamp(m.cfg.timeScale,.1,1);
           let moving=false;
-          if(m.cfg.reduced){
+          if(scrolling){
+            // 保持弹簧当前状态，待滚动结束后从原处续播，动画不会凭空消失。
+          } else if(m.cfg.reduced){
             m.step?.(0);for(const s of springs)s.reset(s.t);
           } else {
             const n=Math.min(4,Math.max(1,Math.ceil(dt*240)));
@@ -528,10 +531,10 @@
           m.hasSource=false;
           m.paint?.();
           if(!m.hasSource&&m.stream)connect(m,null);
-          if(moving||m.pending?.())m.wake();
+          if(!scrolling&&(moving||m.pending?.()))m.wake();
         }
         const m={
-          el,type,cfg:resolve(type,local), undo(fn){undo.push(fn)},
+          el,type,cfg:resolve(type,local),dragging:false, undo(fn){undo.push(fn)},
           spring(...v){const s=new Spring(...v);springs.push(s);return s},
           on(target,event,fn,opts){target.addEventListener(event,fn,opts);undo.push(()=>target.removeEventListener(event,fn,opts))},
           mark(target,name){if(!target.classList.contains(name)){target.classList.add(name);undo.push(()=>target.classList.remove(name))}},
@@ -592,7 +595,8 @@
               if(hidden&&host.__qgResumeUntil>(global.performance?.now?.()||Date.now()))return;
               if(hidden===!!m.hidden)return;
               m.hidden=hidden;
-              if(hidden){connect(m,null);m.cancel?.()}else m.refresh();
+              // 离屏只停采样与动画帧；不主动取消手势，避免移动端瞬时越界打断拖动。
+              if(hidden){connect(m,null)}else{m.refresh();frame(.01)}
             },{rootMargin:'240px 0px'});
             const rect=(m.host||el).getBoundingClientRect();
             m.hidden=rect.bottom < -240 || rect.top > innerHeight+240 || rect.right < -240 || rect.left > innerWidth+240;
@@ -618,7 +622,7 @@
       let shapeKey,shape,shield;
       m.undo(()=>shield?.remove());
       // 项目定制：采样画布按需创建；light 质量不采样时不占位、不占内存。
-      let surface=null;
+      let surface=null,renderedOnce=false;
       return (cx,cy,w,h,sx,sy,pressure,lx=0,ly=0,pulse=0,overlay=null)=>{
         const a=clamp(pressure), interactive=m.cfg.appearance==='interaction';
         const parent=parentSurface(m.host);
@@ -701,6 +705,14 @@
             if(q.optics?.unavailable||q.optics?.denied?.has(bg))stream?.cancelNext?.();
             fallback?.();
           }
+          // 项目定制：流短暂未就绪或上下文恢复时保留上一次已渲染外观，
+          // 不再在 qg-lite 与 qg-rendered 之间来回切换，消除移动端闪现。
+          if(!ok&&renderedOnce){
+            el.classList.add('qg-rendered');
+            el.classList.remove('qg-lite');
+            return;
+          }
+          renderedOnce=ok;
           el.classList.toggle('qg-rendered',ok);
           el.classList.toggle('qg-lite',cfg.quality==='light'||!!stream&&!stream.ready);
           if(!stream){m.presented=0;m.sampleAge=null}
@@ -724,7 +736,7 @@
       let point=null;
       const finish=e=>{
         if(!point||(e?.pointerId!=null&&point.id!==e.pointerId))return;
-        const p=point;point=null;
+        const p=point;point=null;m.dragging=false;
         if(el.hasPointerCapture?.(p.id))el.releasePointerCapture(p.id);
         hooks.end(e?.type==='pointerup'&&!off(m.el)?e:null,p);m.wake();
       };
@@ -735,7 +747,7 @@
         if(point||off(m.el)||!e.isPrimary||e.button!==0)return;
         const p={id:e.pointerId,x:e.clientX,y:e.clientY,drag:false};
         if(hooks.start(e,p)===false)return;
-        point=p;
+        point=p;m.dragging=true;
         if(!hooks.native)try{el.setPointerCapture(e.pointerId)}catch{}
         m.wake();
       });
@@ -747,8 +759,9 @@
         hooks.move(e,p,dx,dy);m.wake();
       });
       for(const event of ['pointerup','pointercancel'])m.on(window,event,finish,true);
-      // A nested scroll taking ownership must not turn release into a click.
-      m.scrollOwner=target=>{if(point&&(target===document||target?.contains?.(el)))cancel()};
+      // 只有尚未进入主动拖动的按压才让位给滚动；
+      // 已经拖动中的组件不被残留惯性滚动打断（纵向交还由组件自身或 pointercancel 处理）。
+      m.scrollOwner=target=>{if(point&&!point.drag&&target!==document&&target?.contains?.(el))cancel()};
       m.on(el,'lostpointercapture',finish);m.on(window,'blur',cancel);
       m.on(document,'visibilitychange',()=>{if(document.hidden)cancel()});
       m.on(document,'keydown',e=>{if(e.key==='Escape')cancel()});

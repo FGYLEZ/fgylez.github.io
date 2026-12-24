@@ -32,7 +32,7 @@
     { key: 'easy', name: '初级', rows: 10, cols: 10, mines: 15, icon: ICON.flag, cls: 'd-easy', desc: '10×10，推理为主' },
     { key: 'normal', name: '中级', rows: 16, cols: 16, mines: 40, icon: ICON.mine, cls: 'd-normal', desc: '16×16，标准强度' },
     { key: 'hard', name: '高级', rows: 16, cols: 30, mines: 99, icon: ICON.flame, cls: 'd-hard', desc: '16×30，考验全局观' },
-    { key: 'hell', name: '专家', rows: 24, cols: 30, mines: 180, icon: ICON.crown, cls: 'd-expert', desc: '24×30 最大棋盘' }
+    { key: 'hell', name: '专家', rows: 24, cols: 30, mines: 180, icon: ICON.crown, cls: 'd-expert', desc: '24×30 最大雷区' }
   ];
 
   var CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -533,17 +533,25 @@
   function bindScrollPerf() {
     if (scrollPerfBound) return;
     scrollPerfBound = true;
-    var timer = 0;
+    var timer = 0, guardTimer = 0;
+    function endScroll() {
+      clearTimeout(timer);
+      clearTimeout(guardTimer);
+      timer = guardTimer = 0;
+      document.documentElement.classList.remove('qg-scrolling');
+      // 滚动结束后补刷一次，恢复弹簧动画与刚切换的开关状态
+      if (Glass && glassMounted) Glass.refresh();
+    }
     document.addEventListener('scroll', function () {
       if (settings.skin !== 'glass') return;
       var root = document.documentElement;
-      if (!root.classList.contains('qg-scrolling')) root.classList.add('qg-scrolling');
+      if (!root.classList.contains('qg-scrolling')) {
+        root.classList.add('qg-scrolling');
+        // 安全阀：防止异常连续 scroll 事件把冻结类永久卡住，导致动画与拖动失效
+        guardTimer = setTimeout(endScroll, 600);
+      }
       clearTimeout(timer);
-      timer = setTimeout(function () {
-        root.classList.remove('qg-scrolling');
-        // 滚动期间冻结了镜片动画；恢复时补刷一次，避免刚切换的开关停在旧灰色
-        if (Glass && glassMounted) Glass.refresh();
-      }, 140);
+      timer = setTimeout(endScroll, 140);
     }, { capture: true, passive: true }); // 捕获 .m-scroll 等内部容器的滚动，且不阻塞滚动
   }
 
@@ -900,7 +908,7 @@
     { key: 'guessMode', sub: 'guessmode-sub', normal: '优化布局，让必须猜的格子更多，受虐狂可以开', label: '纯猜' },
     { key: 'multiMine', sub: 'multimine-sub', normal: '一格可藏 1～3 颗雷',           label: '复雷' },
     { key: 'signedMine', sub: 'signedmine-sub', normal: '正雷 +1、反雷 −1；反雷可翻开封印，插旗即负', label: '正反雷' },
-    { key: 'hellMode',  sub: 'hellmode-sub',  normal: '三色旗 · 零容错 · 20 秒速战，任意棋盘可用', label: '地狱' }
+    { key: 'hellMode',  sub: 'hellmode-sub',  normal: '三色旗 · 零容错 · 20 秒速战，任意雷区大小可用', label: '地狱' }
   ];
   var ZT_NORMAL = '旗子插错，所有雷立即爆炸';
 
@@ -1101,11 +1109,19 @@
     if (!game) return;
     var area = $('board-area');
     var board = $('board');
+    var wrap = area.querySelector('.board-wrap');
     var key = game.rows + 'x' + game.cols;
     board.classList.toggle('is-large', game.N >= 300);
-    // 两轴都固定预留 8px 滚动条余量，避免滚动条出现/消失反过来改变可用尺寸形成振荡
-    var availW = area.clientWidth - 24 - 8 - 8;
-    var availH = area.clientHeight - 12 - 8 - 8;
+    // 按真实盒模型精确扣除 .board-area 与 .board-wrap 的内边距，再留 3px 亚像素安全量。
+    // clientWidth/clientHeight 本身已扣除滚动条宽度，因此棋盘装得下时不会再出现滚动条。
+    var areaCs = getComputedStyle(area);
+    var wrapCs = wrap ? getComputedStyle(wrap) : null;
+    var areaPadX = (parseFloat(areaCs.paddingLeft) || 0) + (parseFloat(areaCs.paddingRight) || 0);
+    var areaPadY = (parseFloat(areaCs.paddingTop) || 0) + (parseFloat(areaCs.paddingBottom) || 0);
+    var wrapPadX = wrapCs ? (parseFloat(wrapCs.paddingLeft) || 0) + (parseFloat(wrapCs.paddingRight) || 0) : 0;
+    var wrapPadY = wrapCs ? (parseFloat(wrapCs.paddingTop) || 0) + (parseFloat(wrapCs.paddingBottom) || 0) : 0;
+    var availW = area.clientWidth - areaPadX - wrapPadX - 3;
+    var availH = area.clientHeight - areaPadY - wrapPadY - 3;
     if (availW < 80 || availH < 80) return;
 
     var maxDim = Math.max(game.rows, game.cols);
@@ -1114,13 +1130,22 @@
     var gap = (maxDim > 18) ? 2 : (wide ? 4 : 3);
     // 空间越充裕，小棋盘越应该放大。上限按棋盘规模分级，避免大棋盘格子过大。
     var cap = maxDim <= 8 ? 84 : maxDim <= 12 ? 70 : maxDim <= 18 ? 56 : 48;
+    // .board 的 padding 与 --cell 联动（clamp(8px, .16*cell, 14px)），迭代求出精确格宽
     var padOf = function (s) { return Math.max(8, Math.min(14, s * 0.16)); };
     var size = Math.floor(Math.min(
       cap,
-      (availW - gap * (game.cols - 1)) / game.cols,
-      (availH - gap * (game.rows - 1)) / game.rows
+      (availW - 16 - gap * (game.cols - 1)) / game.cols,
+      (availH - 16 - gap * (game.rows - 1)) / game.rows
     ));
-    size = Math.max(15, size);
+    for (var iter = 0; iter < 3; iter++) {
+      var p2 = padOf(Math.max(8, size)) * 2;
+      size = Math.floor(Math.min(
+        cap,
+        (availW - p2 - gap * (game.cols - 1)) / game.cols,
+        (availH - p2 - gap * (game.rows - 1)) / game.rows
+      ));
+    }
+    size = Math.max(12, size);
     // 滞回：同一棋盘在临界尺寸只有 1px 波动时保持原值，打断「滚动条 ↔ 格子尺寸」反馈环
     if (!force && key === boardLayoutKey && boardCellSize > 0 && Math.abs(size - boardCellSize) < 2) {
       size = boardCellSize;
@@ -1730,7 +1755,7 @@
     challengeRunRecorded = !!m.recorded;
   }
 
-  /** 闯关模式关卡配置：棋盘尺寸固定，雷格数随关卡缓增（前期平缓，约 46 关后才逼近上限） */
+  /** 闯关模式关卡配置：棋盘尺寸固定，难度由第 1 关到第 999 关线性均匀增长 */
   function infiniteConfig(level) {
     var b = infiniteBase || currentConfig();
     var N = b.rows * b.cols;
@@ -1739,8 +1764,9 @@
     // 其余模式仍维持三成左右，避免高密度导致体验下降。
     var capRatio = (settings.noGuess && !settings.multiMine && !settings.hellMode) ? 0.36 : 0.32;
     var maxCells = Math.max(baseCells, Math.floor(N * capRatio));
-    var t = Math.min(1, Math.max(0, level - 1) / 46);
-    var cells = Math.min(maxCells, baseCells + Math.ceil((maxCells - baseCells) * Math.pow(t, 1.45)));
+    // 难度 1 → 999 线性映射：首关为起始难度，末关抵达上限，每关增量恒定
+    var t = Math.min(1, Math.max(0, level - 1) / 998);
+    var cells = Math.min(maxCells, Math.round(baseCells + (maxCells - baseCells) * t));
     var cfg = {};
     Object.keys(b).forEach(function (k) { cfg[k] = b[k]; });
     cfg.key = challengeKey();
@@ -2724,7 +2750,7 @@
       var all = Store.getAllBuckets();
       var keys = Object.keys(all).filter(function (k) { return k.indexOf('custom:') === 0; }).sort();
       if (keys.length === 0) {
-        bodyHTML = '<div class="m-empty">还没有自定义棋盘的对局记录</div>';
+        bodyHTML = '<div class="m-empty">还没有自定义雷区的对局记录</div>';
       } else {
         var out = '';
         keys.forEach(function (k) {

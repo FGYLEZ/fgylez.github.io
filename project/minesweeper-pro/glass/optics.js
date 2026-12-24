@@ -294,7 +294,13 @@ void main(){
       for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
       gl.uniform1i(U[key],i);return t;
     });
-    canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();q.refresh()});
+    canvas.addEventListener('webglcontextlost',e=>{
+      e.preventDefault();
+      // 移动端内存回收会随时丢失上下文；立即失效句柄，让下一次 draw 重建，
+      // 避免镜片长期停在 qg-lite 且动画/拖动质感消失。
+      if(gpu?.canvas===canvas){gpu=null;failed=false}
+      q.refresh();
+    });
     canvas.addEventListener('webglcontextrestored',()=>{
       if(gpu?.canvas===canvas){gpu=null;failed=false;q.refresh()}
     });
@@ -408,7 +414,11 @@ void main(){
       failed=true;console.warn('Qyin glass: using layered appearance.',err.message);return false;
     }
     const {gl,U,canvas}=gpu;
-    if(gl.isContextLost())return false;
+    if(gl.isContextLost()){
+      gpu=null;failed=false;
+      try{gpu=start()}catch(err){failed=true;return false}
+      return draw(out,rect,g,tile,present);
+    }
     const {cfg,kind,a}=g;
     const d=Math.min(devicePixelRatio||1,cfg.quality==='standard'?1.25:3,Math.sqrt(limit/(rect.width*rect.height)),4096/Math.max(rect.width,rect.height));
     const w=rect.width,h=rect.height;
